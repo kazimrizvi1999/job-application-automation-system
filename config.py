@@ -42,6 +42,8 @@ def _clean(val: str) -> str:
     return val.encode("ascii", errors="ignore").decode().strip()
 
 RAPIDAPI_KEY = _clean(os.getenv("RAPIDAPI_KEY", ""))
+HUNTER_API_KEY = _clean(os.getenv("HUNTER_API_KEY", ""))
+APOLLO_API_KEY = _clean(os.getenv("APOLLO_API_KEY", ""))
 LINKEDIN_EMAIL = _clean(os.getenv("LINKEDIN_EMAIL", ""))
 LINKEDIN_PASSWORD = _clean(os.getenv("LINKEDIN_PASSWORD", ""))
 
