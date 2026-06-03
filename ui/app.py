@@ -200,33 +200,11 @@ def preview_outreach(job_id):
         return jsonify({"error": "Not found"}), 404
 
     try:
-        from modules.email_outreach import (
-            _extract_domain, _find_contact_on_linkedin,
-            _generate_email_patterns, _find_valid_email, _write_cold_email
-        )
-        domain = _extract_domain(job)
-        if not domain:
-            return jsonify({"error": "Could not determine company domain"}), 400
-
-        first_name, last_name = _find_contact_on_linkedin(job.company, job.title)
-        patterns = _generate_email_patterns(first_name, last_name, domain)
-        target_email = _find_valid_email(patterns)
-
-        if not target_email:
-            return jsonify({"error": "No email found for this company"}), 400
-
-        subject, body = _write_cold_email(job, first_name)
-        contact_name = f"{first_name.capitalize()} {last_name.capitalize()}".strip() if first_name else "HR/Hiring Manager"
-
-        return jsonify({
-            "to": target_email,
-            "contact_name": contact_name,
-            "subject": subject,
-            "body": body,
-            "has_resume": bool(job.tailored_resume_pdf),
-            "company": job.company,
-            "job_title": job.title,
-        })
+        from modules.email_outreach import get_email_preview
+        result = get_email_preview(job)
+        if "error" in result:
+            return jsonify(result), 400
+        return jsonify(result)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
