@@ -190,6 +190,56 @@ def tailor_job(job_id):
     return jsonify({"ok": True})
 
 
+@app.route("/api/job/<job_id>/outreach", methods=["POST"])
+def send_outreach(job_id):
+    """Send cold email outreach for a single job."""
+    session = get_session()
+    job = session.get(Job, job_id)
+    session.close()
+    if not job:
+        return jsonify({"error": "Not found"}), 404
+
+    def _run():
+        from modules.email_outreach import send_outreach_email
+        try:
+            log_queue.put({"type": "log", "msg": f"Finding email for {job.company}..."})
+            result = send_outreach_email(job)
+            if result["sent"]:
+                log_queue.put({"type": "done", "msg": f"Email sent to {result['email_found']}!"})
+            else:
+                log_queue.put({"type": "error", "msg": f"Email not sent: {result['error']}"})
+        except Exception as e:
+            log_queue.put({"type": "error", "msg": f"Outreach failed: {e}"})
+
+    threading.Thread(target=_run, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/outreach/run", methods=["POST"])
+def run_bulk_outreach():
+    """Send cold emails to all qualified jobs (max 20)."""
+    global pipeline_running
+    if pipeline_running:
+        return jsonify({"error": "Pipeline already running"}), 409
+
+    def _run():
+        global pipeline_running
+        pipeline_running = True
+        from modules.email_outreach import run_outreach_for_qualified_jobs
+        try:
+            log_queue.put({"type": "start", "msg": "Starting bulk email outreach..."})
+            results = run_outreach_for_qualified_jobs(limit=20)
+            sent = sum(1 for r in results if r["sent"])
+            log_queue.put({"type": "done", "msg": f"Outreach complete: {sent}/{len(results)} emails sent."})
+        except Exception as e:
+            log_queue.put({"type": "error", "msg": f"Bulk outreach failed: {e}"})
+        finally:
+            pipeline_running = False
+
+    threading.Thread(target=_run, daemon=True).start()
+    return jsonify({"ok": True})
+
+
 @app.route("/api/download/resume/<job_id>/<fmt>")
 def download_resume(job_id, fmt):
     session = get_session()
