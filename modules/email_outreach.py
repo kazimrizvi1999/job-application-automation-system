@@ -35,9 +35,26 @@ logger = logging.getLogger(__name__)
 
 # ── Domain extraction ─────────────────────────────────────────────────────────
 
+def _domain_exists(domain: str) -> bool:
+    """Check if a domain actually exists via DNS lookup."""
+    try:
+        import dns.resolver
+        dns.resolver.resolve(domain, "A")
+        return True
+    except Exception:
+        try:
+            import socket
+            socket.gethostbyname(domain)
+            return True
+        except Exception:
+            return False
+
+
 def _extract_domain(job: Job) -> str:
-    """Extract company domain from job URL or guess from company name."""
-    # Try to extract from the job URL first (only if it's a direct company URL)
+    """Extract company domain from job URL or guess from company name.
+    Verifies the domain actually exists before returning it."""
+
+    # Step 1: Try direct company URL (not a job board)
     try:
         parsed = urlparse(job.url)
         host = parsed.netloc.lower()
@@ -54,35 +71,87 @@ def _extract_domain(job: Job) -> str:
     except Exception:
         pass
 
-    # Always guess domain from company name (handles LinkedIn/Indeed jobs)
     company = job.company.strip()
 
-    # Known company → domain mappings for big tech
+    # Step 2: Known company → domain lookup table
     known = {
         "adobe": "adobe.com", "amazon": "amazon.com", "apple": "apple.com",
-        "google": "google.com", "meta": "meta.com", "microsoft": "microsoft.com",
-        "netflix": "netflix.com", "nvidia": "nvidia.com", "oracle": "oracle.com",
+        "google": "google.com", "alphabet": "google.com", "meta": "meta.com",
+        "microsoft": "microsoft.com", "netflix": "netflix.com",
+        "nvidia": "nvidia.com", "oracle": "oracle.com",
         "salesforce": "salesforce.com", "ibm": "ibm.com", "intel": "intel.com",
         "twitter": "twitter.com", "uber": "uber.com", "lyft": "lyft.com",
         "airbnb": "airbnb.com", "stripe": "stripe.com", "shopify": "shopify.com",
-        "spotify": "spotify.com", "linkedin": "linkedin.com", "slack": "slack.com",
-        "zoom": "zoom.us", "dropbox": "dropbox.com", "atlassian": "atlassian.com",
+        "spotify": "spotify.com", "slack": "slack.com", "zoom": "zoom.us",
+        "dropbox": "dropbox.com", "atlassian": "atlassian.com",
         "paypal": "paypal.com", "square": "squareup.com", "twilio": "twilio.com",
         "datadog": "datadoghq.com", "snowflake": "snowflake.com",
         "palantir": "palantir.com", "crowdstrike": "crowdstrike.com",
+        "deloitte": "deloitte.com", "accenture": "accenture.com",
+        "cognizant": "cognizant.com", "infosys": "infosys.com",
+        "wipro": "wipro.com", "tcs": "tcs.com", "capgemini": "capgemini.com",
+        "pwc": "pwc.com", "kpmg": "kpmg.com", "ey": "ey.com",
+        "stefanini": "stefanini.com", "bosch": "bosch.com",
+        "siemens": "siemens.com", "ge": "ge.com", "boeing": "boeing.com",
+        "lockheed": "lmco.com", "raytheon": "rtx.com",
+        "jpmorgan": "jpmorgan.com", "chase": "jpmorganchase.com",
+        "goldman": "goldmansachs.com", "morgan": "morganstanley.com",
+        "citibank": "citi.com", "citi": "citi.com", "wellsfargo": "wellsfargo.com",
+        "bofa": "bankofamerica.com", "bankofamerica": "bankofamerica.com",
+        "walmart": "walmart.com", "target": "target.com", "costco": "costco.com",
+        "fedex": "fedex.com", "ups": "ups.com", "usps": "usps.com",
+        "dell": "dell.com", "hp": "hp.com", "cisco": "cisco.com",
+        "qualcomm": "qualcomm.com", "amd": "amd.com", "arm": "arm.com",
+        "vmware": "vmware.com", "sap": "sap.com", "workday": "workday.com",
+        "servicenow": "servicenow.com", "hubspot": "hubspot.com",
+        "zendesk": "zendesk.com", "mongodb": "mongodb.com",
+        "databricks": "databricks.com", "openai": "openai.com",
+        "anthropic": "anthropic.com", "deepmind": "deepmind.com",
     }
-    key = company.lower().split()[0] if company else ""
-    if key in known:
-        return known[key]
 
-    # Clean company name to guess domain
-    company_clean = re.sub(
-        r"\b(inc|llc|ltd|corp|co|company|technologies|tech|solutions|group|services|systems|labs|ai)\b",
-        "", company, flags=re.IGNORECASE
+    # Match first word of company name
+    first_word = re.sub(r"[^a-z]", "", company.lower().split()[0]) if company else ""
+    if first_word in known:
+        return known[first_word]
+
+    # Also try full cleaned name in known map
+    full_clean = re.sub(r"[^a-z]", "", company.lower())
+    if full_clean in known:
+        return known[full_clean]
+
+    # Step 3: Smart domain guessing — try multiple candidates, verify each
+    # Strip noise words
+    noise = r"\b(north|south|east|west|america|americas|apac|emea|global|worldwide|international|" \
+            r"inc|llc|ltd|corp|co|company|technologies|tech|solutions|group|services|" \
+            r"systems|labs|ai|and|the|of|for)\b"
+
+    cleaned = re.sub(noise, "", company, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[^a-z0-9]", "", cleaned.lower()).strip()
+
+    # Also try just the first meaningful word of the original company name
+    words = re.sub(r"[^a-z0-9 ]", "", company.lower()).split()
+    first_meaningful = next(
+        (w for w in words if w not in ["the", "a", "an", "of", "and", "inc", "llc", "ltd", "corp"]),
+        ""
     )
-    company_clean = re.sub(r"[^a-z0-9]", "", company_clean.lower()).strip()
-    if company_clean:
-        return f"{company_clean}.com"
+
+    candidates = []
+    if cleaned:
+        candidates.append(f"{cleaned}.com")
+    if first_meaningful and first_meaningful != cleaned:
+        candidates.append(f"{first_meaningful}.com")
+
+    # Verify each candidate domain actually exists
+    for domain in candidates:
+        logger.info("Checking domain exists: %s", domain)
+        if _domain_exists(domain):
+            logger.info("Domain verified: %s", domain)
+            return domain
+
+    # Return first candidate even if unverified (let email bounce rather than give up)
+    if candidates:
+        logger.warning("Could not verify domain, using best guess: %s", candidates[0])
+        return candidates[0]
 
     return ""
 
