@@ -37,30 +37,53 @@ logger = logging.getLogger(__name__)
 
 def _extract_domain(job: Job) -> str:
     """Extract company domain from job URL or guess from company name."""
-    # Try to extract from the job URL
+    # Try to extract from the job URL first (only if it's a direct company URL)
     try:
         parsed = urlparse(job.url)
         host = parsed.netloc.lower()
-        # Skip known job board domains
         job_boards = [
             "linkedin.com", "indeed.com", "glassdoor.com", "monster.com",
             "simplify.jobs", "remotive.com", "jobicy.com", "greenhouse.io",
             "lever.co", "workday.com", "icims.com", "taleo.net",
+            "ziprecruiter.com", "dice.com", "careerbuilder.com",
         ]
         if not any(board in host for board in job_boards):
-            # Strip www.
             domain = re.sub(r"^www\.", "", host)
             if domain and "." in domain:
                 return domain
     except Exception:
         pass
 
-    # Guess domain from company name
-    company_clean = re.sub(r"\b(inc|llc|ltd|corp|co|company|technologies|tech|solutions|group|services)\b", "",
-                           job.company.lower(), flags=re.IGNORECASE)
-    company_clean = re.sub(r"[^a-z0-9]", "", company_clean).strip()
+    # Always guess domain from company name (handles LinkedIn/Indeed jobs)
+    company = job.company.strip()
+
+    # Known company → domain mappings for big tech
+    known = {
+        "adobe": "adobe.com", "amazon": "amazon.com", "apple": "apple.com",
+        "google": "google.com", "meta": "meta.com", "microsoft": "microsoft.com",
+        "netflix": "netflix.com", "nvidia": "nvidia.com", "oracle": "oracle.com",
+        "salesforce": "salesforce.com", "ibm": "ibm.com", "intel": "intel.com",
+        "twitter": "twitter.com", "uber": "uber.com", "lyft": "lyft.com",
+        "airbnb": "airbnb.com", "stripe": "stripe.com", "shopify": "shopify.com",
+        "spotify": "spotify.com", "linkedin": "linkedin.com", "slack": "slack.com",
+        "zoom": "zoom.us", "dropbox": "dropbox.com", "atlassian": "atlassian.com",
+        "paypal": "paypal.com", "square": "squareup.com", "twilio": "twilio.com",
+        "datadog": "datadoghq.com", "snowflake": "snowflake.com",
+        "palantir": "palantir.com", "crowdstrike": "crowdstrike.com",
+    }
+    key = company.lower().split()[0] if company else ""
+    if key in known:
+        return known[key]
+
+    # Clean company name to guess domain
+    company_clean = re.sub(
+        r"\b(inc|llc|ltd|corp|co|company|technologies|tech|solutions|group|services|systems|labs|ai)\b",
+        "", company, flags=re.IGNORECASE
+    )
+    company_clean = re.sub(r"[^a-z0-9]", "", company_clean.lower()).strip()
     if company_clean:
         return f"{company_clean}.com"
+
     return ""
 
 
