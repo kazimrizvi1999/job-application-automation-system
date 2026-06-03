@@ -142,31 +142,42 @@ def _find_contact_on_linkedin(company: str, job_title: str) -> tuple[str, str]:
 # ── Email pattern generator ───────────────────────────────────────────────────
 
 def _generate_email_patterns(first: str, last: str, domain: str) -> list[str]:
-    """Generate common corporate email patterns."""
-    if not first or not last or not domain:
+    """Generate common corporate email patterns.
+    Always returns generic HR patterns even if name is unknown."""
+    if not domain:
         return []
 
-    f = re.sub(r"[^a-z]", "", first.lower())
-    l = re.sub(r"[^a-z]", "", last.lower())
-
-    if not f or not l:
-        return []
-
+    # Generic HR/recruiting emails — always included
     patterns = [
-        f"{f}@{domain}",                  # john@company.com
-        f"{f}.{l}@{domain}",              # john.smith@company.com
-        f"{f}{l}@{domain}",               # johnsmith@company.com
-        f"{f[0]}{l}@{domain}",            # jsmith@company.com
-        f"{f}_{l}@{domain}",              # john_smith@company.com
-        f"{f[0]}.{l}@{domain}",           # j.smith@company.com
-        f"{l}.{f}@{domain}",              # smith.john@company.com
-        f"hr@{domain}",                   # hr@company.com
-        f"recruiting@{domain}",           # recruiting@company.com
-        f"careers@{domain}",              # careers@company.com
-        f"talent@{domain}",               # talent@company.com
-        f"jobs@{domain}",                 # jobs@company.com
-        f"hiring@{domain}",               # hiring@company.com
+        f"hr@{domain}",
+        f"recruiting@{domain}",
+        f"careers@{domain}",
+        f"talent@{domain}",
+        f"jobs@{domain}",
+        f"hiring@{domain}",
+        f"recruiter@{domain}",
+        f"staffing@{domain}",
+        f"people@{domain}",
+        f"talentacquisition@{domain}",
     ]
+
+    # Add personal patterns if we have a name
+    if first and last:
+        f = re.sub(r"[^a-z]", "", first.lower())
+        l = re.sub(r"[^a-z]", "", last.lower())
+        if f and l:
+            personal = [
+                f"{f}@{domain}",
+                f"{f}.{l}@{domain}",
+                f"{f}{l}@{domain}",
+                f"{f[0]}{l}@{domain}",
+                f"{f}_{l}@{domain}",
+                f"{f[0]}.{l}@{domain}",
+                f"{l}.{f}@{domain}",
+            ]
+            # Put personal patterns first — more targeted
+            patterns = personal + patterns
+
     return patterns
 
 
@@ -198,24 +209,44 @@ def _verify_email_smtp(email: str, timeout: int = 5) -> bool:
 
 
 def _find_valid_email(patterns: list[str]) -> str:
-    """Try each email pattern and return the first valid one."""
-    for email in patterns:
-        logger.info("Checking email: %s", email)
-        if _verify_email_smtp(email):
-            logger.info("Valid email found: %s", email)
-            return email
-        time.sleep(0.5)  # Be polite
+    """
+    Try SMTP verification first. If that fails (most corporate servers block it),
+    fall back to best-guess pattern. Always returns something if patterns exist.
+    """
+    if not patterns:
+        return ""
 
-    # If SMTP verify fails for all (many servers block it),
-    # return the most common pattern as best guess
-    if patterns:
-        # Prefer hr@, recruiting@, then first personal pattern
-        for email in patterns:
-            if any(prefix in email for prefix in ["hr@", "recruiting@", "careers@", "talent@"]):
+    # Try SMTP verification (works on ~30% of servers)
+    for email in patterns[:5]:  # Only check first 5 to save time
+        try:
+            logger.info("SMTP checking: %s", email)
+            if _verify_email_smtp(email):
+                logger.info("SMTP verified: %s", email)
                 return email
-        return patterns[0]  # fallback to firstname@domain
+        except Exception:
+            pass
+        time.sleep(0.3)
 
-    return ""
+    # SMTP failed or blocked — use best-guess fallback
+    # Priority: personal email > hr@ > recruiting@ > careers@ > first pattern
+    logger.info("SMTP verification inconclusive — using best-guess pattern")
+
+    # If we have a personal email (firstname.lastname@), prefer it
+    for email in patterns:
+        local = email.split("@")[0]
+        if "." in local or (local.isalpha() and len(local) > 5):
+            logger.info("Best guess (personal): %s", email)
+            return email
+
+    # Fall back to hr@ or recruiting@
+    for email in patterns:
+        if any(email.startswith(p) for p in ["hr@", "recruiting@", "careers@", "talent@"]):
+            logger.info("Best guess (generic HR): %s", email)
+            return email
+
+    # Last resort — return first pattern
+    logger.info("Best guess (first pattern): %s", patterns[0])
+    return patterns[0]
 
 
 # ── AI email writer ───────────────────────────────────────────────────────────
