@@ -324,6 +324,86 @@
   </div>
 </div>
 
+<!-- Email Preview Modal -->
+<div id="email-preview-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
+  <div class="card w-full max-w-2xl flex flex-col" style="max-height:90vh">
+    <div class="flex items-center justify-between p-5 border-b border-gray-800">
+      <div class="flex items-center gap-2">
+        <i data-lucide="mail" class="w-4 h-4 text-sky-400"></i>
+        <h2 class="font-semibold text-white">Email Preview — Review Before Sending</h2>
+      </div>
+      <button onclick="closeEmailPreview()" class="text-gray-500 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <!-- Loading state -->
+    <div id="email-preview-loading" class="p-10 flex flex-col items-center gap-3 text-gray-400">
+      <span class="spinner" style="width:28px;height:28px;border-width:3px"></span>
+      <p class="text-sm" id="email-preview-loading-text">Finding HR email & writing cold email with AI...</p>
+    </div>
+
+    <!-- Preview content -->
+    <div id="email-preview-content" class="hidden p-5 overflow-y-auto flex-1 flex flex-col gap-4 text-sm">
+
+      <!-- To / Contact -->
+      <div class="rounded-lg p-4 flex flex-col gap-3" style="background:#0f172a; border:1px solid #1e3a5f">
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-sky-400 font-medium w-16 shrink-0">TO</span>
+          <span id="preview-to-email" class="font-mono text-sky-300 font-medium"></span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-gray-500 font-medium w-16 shrink-0">CONTACT</span>
+          <span id="preview-contact-name" class="text-gray-300"></span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-gray-500 font-medium w-16 shrink-0">SUBJECT</span>
+          <input id="preview-subject" type="text"
+            class="flex-1 text-sm font-medium text-white"
+            style="background:#12151f; border:1px solid #2d3148; border-radius:6px; padding:6px 10px"/>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-gray-500 font-medium w-16 shrink-0">RESUME</span>
+          <span id="preview-resume-status" class="text-xs"></span>
+        </div>
+      </div>
+
+      <!-- Email body — editable -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-xs text-gray-500 uppercase tracking-wide">Email Body <span class="text-gray-600 normal-case">(you can edit before sending)</span></p>
+        </div>
+        <textarea id="preview-body"
+          class="w-full text-sm leading-relaxed"
+          style="background:#12151f; border:1px solid #2d3148; border-radius:8px; padding:14px; min-height:280px; resize:vertical; color:#e2e8f0; outline:none; font-family:system-ui"></textarea>
+      </div>
+
+    </div>
+
+    <!-- Error state -->
+    <div id="email-preview-error" class="hidden p-8 flex flex-col items-center gap-3 text-center">
+      <i data-lucide="alert-circle" class="w-8 h-8 text-red-400"></i>
+      <p class="text-red-400 font-medium" id="email-preview-error-text"></p>
+      <p class="text-xs text-gray-500">Try a job that has a clearer company website, or send manually.</p>
+    </div>
+
+    <div id="email-preview-footer" class="hidden p-5 border-t border-gray-800 flex items-center justify-between">
+      <div class="flex items-center gap-2 text-xs text-gray-500">
+        <i data-lucide="edit-3" class="w-3 h-3"></i>
+        Edit the subject or body above before sending
+      </div>
+      <div class="flex gap-2">
+        <button onclick="closeEmailPreview()" class="btn-ghost">Cancel</button>
+        <button id="confirm-send-btn" onclick="confirmSendEmail()"
+          class="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium text-white"
+          style="background:#0ea5e9">
+          <i data-lucide="send" class="w-4 h-4"></i> Send Email
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Job Detail Modal -->
 <div id="detail-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
   <div class="card w-full max-w-xl flex flex-col" style="max-height:85vh">
@@ -729,23 +809,84 @@ async function tailorJob(jobId) {
 }
 
 // ── Email Outreach ────────────────────────────────────────────────────────────
-async function sendOutreach(jobId) {
-  const btn = document.getElementById(`outreach-btn-${jobId}`);
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `<span class="spinner"></span> Finding email & sending...`;
-  }
+let currentOutreachJobId = null;
 
+async function sendOutreach(jobId) {
+  currentOutreachJobId = jobId;
+
+  // Show preview modal in loading state
+  const modal = document.getElementById("email-preview-modal");
+  document.getElementById("email-preview-loading").classList.remove("hidden");
+  document.getElementById("email-preview-content").classList.add("hidden");
+  document.getElementById("email-preview-error").classList.add("hidden");
+  document.getElementById("email-preview-footer").classList.add("hidden");
+  document.getElementById("email-preview-loading-text").textContent = "Finding HR email & writing cold email with AI...";
+  modal.classList.remove("hidden");
+  lucide.createIcons();
+
+  try {
+    const r = await fetch(`/api/job/${jobId}/outreach/preview`, { method: "POST" });
+    const data = await r.json();
+
+    document.getElementById("email-preview-loading").classList.add("hidden");
+
+    if (!r.ok || data.error) {
+      document.getElementById("email-preview-error").classList.remove("hidden");
+      document.getElementById("email-preview-error-text").textContent = data.error || "Could not generate email preview.";
+      lucide.createIcons();
+      return;
+    }
+
+    // Populate preview
+    document.getElementById("preview-to-email").textContent = data.to;
+    document.getElementById("preview-contact-name").textContent =
+      data.contact_name || "HR / Hiring Manager";
+    document.getElementById("preview-subject").value = data.subject;
+    document.getElementById("preview-body").value = data.body;
+    document.getElementById("preview-resume-status").innerHTML = data.has_resume
+      ? `<span style="color:#68d391">✓ Your tailored resume PDF will be attached</span>`
+      : `<span style="color:#f6ad55">⚠ No tailored resume yet — run Tailor Resume first for best results</span>`;
+
+    document.getElementById("email-preview-content").classList.remove("hidden");
+    document.getElementById("email-preview-footer").classList.remove("hidden");
+    lucide.createIcons();
+
+  } catch (e) {
+    document.getElementById("email-preview-loading").classList.add("hidden");
+    document.getElementById("email-preview-error").classList.remove("hidden");
+    document.getElementById("email-preview-error-text").textContent = "Network error: " + e.message;
+    lucide.createIcons();
+  }
+}
+
+async function confirmSendEmail() {
+  if (!currentOutreachJobId) return;
+
+  const btn = document.getElementById("confirm-send-btn");
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner"></span> Sending...`;
+
+  const to      = document.getElementById("preview-to-email").textContent.trim();
+  const subject = document.getElementById("preview-subject").value.trim();
+  const body    = document.getElementById("preview-body").value.trim();
+
+  closeEmailPreview();
+
+  // Show live log in pipeline panel
   document.getElementById("pipeline-modal").classList.remove("hidden");
   document.getElementById("log-container").classList.remove("hidden");
   document.getElementById("log-output").innerHTML = "";
-  document.getElementById("pipeline-status-text").textContent = "Sending cold email...";
+  document.getElementById("pipeline-status-text").textContent = `Sending to ${to}...`;
   document.getElementById("mode-selector").classList.add("hidden");
 
-  const r = await fetch(`/api/job/${jobId}/outreach`, { method: "POST" });
+  const r = await fetch(`/api/job/${currentOutreachJobId}/outreach/send`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ to, subject, body })
+  });
+
   if (!r.ok) {
-    showToast("Failed to start outreach");
-    if (btn) { btn.disabled = false; btn.innerHTML = `<i data-lucide="send" class="w-3 h-3"></i> Find HR Email & Send Cold Email`; }
+    showToast("Failed to send email");
     return;
   }
 
@@ -758,12 +899,17 @@ async function sendOutreach(jobId) {
     if (data.type === "done" || data.type === "error") {
       sseSource.close();
       document.getElementById("pipeline-status-text").textContent =
-        data.type === "done" ? "✓ Email sent!" : "✗ Outreach failed";
+        data.type === "done" ? `✓ Email sent to ${to}!` : "✗ Send failed";
       document.getElementById("run-btn").disabled = false;
-      if (btn) { btn.disabled = false; btn.innerHTML = `<i data-lucide="send" class="w-3 h-3"></i> Find HR Email & Send Cold Email`; }
-      if (data.type === "done") showToast(data.msg);
+      if (data.type === "done") showToast(`Email sent to ${to}!`);
     }
   };
+}
+
+function closeEmailPreview() {
+  document.getElementById("email-preview-modal").classList.add("hidden");
+  const btn = document.getElementById("confirm-send-btn");
+  if (btn) { btn.disabled = false; btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i> Send Email`; }
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -881,6 +1027,9 @@ document.getElementById("detail-modal").addEventListener("click", function(e) {
 });
 document.getElementById("settings-modal").addEventListener("click", function(e) {
   if (e.target === this) closeSettings();
+});
+document.getElementById("email-preview-modal").addEventListener("click", function(e) {
+  if (e.target === this) closeEmailPreview();
 });
 </script>
 </body>

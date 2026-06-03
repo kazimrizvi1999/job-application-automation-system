@@ -190,26 +190,85 @@ def tailor_job(job_id):
     return jsonify({"ok": True})
 
 
-@app.route("/api/job/<job_id>/outreach", methods=["POST"])
-def send_outreach(job_id):
-    """Send cold email outreach for a single job."""
+@app.route("/api/job/<job_id>/outreach/preview", methods=["POST"])
+def preview_outreach(job_id):
+    """Preview the cold email before sending — returns to, subject, body."""
     session = get_session()
     job = session.get(Job, job_id)
     session.close()
     if not job:
         return jsonify({"error": "Not found"}), 404
 
+    try:
+        from modules.email_outreach import (
+            _extract_domain, _find_contact_on_linkedin,
+            _generate_email_patterns, _find_valid_email, _write_cold_email
+        )
+        domain = _extract_domain(job)
+        if not domain:
+            return jsonify({"error": "Could not determine company domain"}), 400
+
+        first_name, last_name = _find_contact_on_linkedin(job.company, job.title)
+        patterns = _generate_email_patterns(first_name, last_name, domain)
+        target_email = _find_valid_email(patterns)
+
+        if not target_email:
+            return jsonify({"error": "No email found for this company"}), 400
+
+        subject, body = _write_cold_email(job, first_name)
+        contact_name = f"{first_name.capitalize()} {last_name.capitalize()}".strip() if first_name else "HR/Hiring Manager"
+
+        return jsonify({
+            "to": target_email,
+            "contact_name": contact_name,
+            "subject": subject,
+            "body": body,
+            "has_resume": bool(job.tailored_resume_pdf),
+            "company": job.company,
+            "job_title": job.title,
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/job/<job_id>/outreach/send", methods=["POST"])
+def send_outreach(job_id):
+    """Actually send the email after user confirms preview."""
+    session = get_session()
+    job = session.get(Job, job_id)
+    session.close()
+    if not job:
+        return jsonify({"error": "Not found"}), 404
+
+    data = request.json or {}
+    to_email  = data.get("to", "")
+    subject   = data.get("subject", "")
+    body      = data.get("body", "")
+
+    if not to_email or not subject or not body:
+        return jsonify({"error": "Missing email fields"}), 400
+
     def _run():
-        from modules.email_outreach import send_outreach_email
+        from modules.email_outreach import _send_email
+        from database.models import ApplicationLog
+        from database.db import get_session as _gs
         try:
-            log_queue.put({"type": "log", "msg": f"Finding email for {job.company}..."})
-            result = send_outreach_email(job)
-            if result["sent"]:
-                log_queue.put({"type": "done", "msg": f"Email sent to {result['email_found']}!"})
+            log_queue.put({"type": "log", "msg": f"Sending email to {to_email}..."})
+            sent = _send_email(to_email, subject, body, job.tailored_resume_pdf or "")
+            s2 = _gs()
+            if sent:
+                s2.add(ApplicationLog(
+                    job_id=job_id,
+                    event="email_outreach",
+                    detail=f"Cold email sent to {to_email} | Subject: {subject}"
+                ))
+                s2.commit()
+                log_queue.put({"type": "done", "msg": f"Email sent to {to_email}!"})
             else:
-                log_queue.put({"type": "error", "msg": f"Email not sent: {result['error']}"})
+                log_queue.put({"type": "error", "msg": "Failed to send email. Check EMAIL_PASSWORD in .env"})
+            s2.close()
         except Exception as e:
-            log_queue.put({"type": "error", "msg": f"Outreach failed: {e}"})
+            log_queue.put({"type": "error", "msg": f"Send failed: {e}"})
 
     threading.Thread(target=_run, daemon=True).start()
     return jsonify({"ok": True})
