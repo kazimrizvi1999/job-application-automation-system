@@ -1,0 +1,59 @@
+{
+  "excluded_seniority": [
+    "senior",
+    "sr.",
+    "lead",
+    "principal",
+    "director",
+    "vp ",
+    "vice president",
+    "staff engineer",
+    "distinguished",
+    "7+ years",
+    "8+ years",
+    "10+ years",
+    "5+ years"
+  ],
+  "locations": [
+    "United States",
+    "Remote",
+    "USA"
+  ],
+  "min_match_score": 40,
+  "opt_only": true,
+  "preferred_seniority": [
+    "entry level",
+    "entry-level",
+    "junior",
+    "jr.",
+    "associate",
+    "intern",
+    "internship",
+    "co-op",
+    "coop",
+    "trainee",
+    "new grad",
+    "recent graduate",
+    "0-2 years",
+    "1-3 years",
+    "graduate"
+  ],
+  "search_keywords": [
+    "Software Engineer Intern",
+    "SWE Intern",
+    "Software Developer Intern",
+    "AI Intern",
+    "Machine Learning Intern",
+    "Agentic AI Intern",
+    "LLM Intern",
+    "IT Intern",
+    "Technology Intern",
+    "Full Stack Intern",
+    "Backend Intern",
+    "Frontend Intern",
+    "Software Engineer",
+    "Full Stack Developer",
+    "Machine Learning Engineer",
+    "AI Engineer"
+  ]
+}

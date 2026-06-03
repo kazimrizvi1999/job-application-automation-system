@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Job Application Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <style>
+    body { background: #0f1117; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+    .card { background: #1a1d27; border: 1px solid #2d3148; border-radius: 12px; }
+    .badge-pending    { background:#2d3748; color:#a0aec0; }
+    .badge-qualified  { background:#1a365d; color:#63b3ed; }
+    .badge-applied    { background:#1c4532; color:#68d391; }
+    .badge-skipped    { background:#2d1515; color:#fc8181; }
+    .badge-manual_required { background:#3d2c0a; color:#f6ad55; }
+    .badge-rejected   { background:#2d1515; color:#fc8181; }
+    .source-linkedin  { background:#0a66c2; }
+    .source-indeed    { background:#2164f3; }
+    .source-remotive  { background:#6d28d9; }
+    .source-jobicy    { background:#059669; }
+    .source-jsearch   { background:#b45309; }
+    .log-line { font-family: monospace; font-size: 12px; padding: 2px 0; border-bottom: 1px solid #1e2130; }
+    .log-info  { color: #63b3ed; }
+    .log-warn  { color: #f6ad55; }
+    .log-error { color: #fc8181; }
+    .log-done  { color: #68d391; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1a1d27; }
+    ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 3px; }
+    .tab-active { border-bottom: 2px solid #6366f1; color: #a5b4fc; }
+    tr:hover { background: #1e2235 !important; }
+    .score-high   { color: #68d391; }
+    .score-medium { color: #f6ad55; }
+    .score-low    { color: #fc8181; }
+    .btn-primary { background: #6366f1; color: white; border-radius: 8px; padding: 8px 18px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s; }
+    .btn-primary:hover { background: #4f46e5; }
+    .btn-primary:disabled { background: #374151; color: #6b7280; cursor: not-allowed; }
+    .btn-ghost { background: transparent; border: 1px solid #374151; color: #9ca3af; border-radius: 8px; padding: 6px 14px; font-size: 13px; cursor: pointer; transition: all 0.2s; }
+    .btn-ghost:hover { border-color: #6366f1; color: #a5b4fc; }
+    .modal-bg { background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); }
+    input, select { background: #12151f; border: 1px solid #2d3148; color: #e2e8f0; border-radius: 8px; padding: 8px 12px; font-size: 14px; outline: none; }
+    input:focus, select:focus { border-color: #6366f1; }
+    .spinner { width:16px; height:16px; border:2px solid #374151; border-top-color:#6366f1; border-radius:50%; animation: spin 0.8s linear infinite; display:inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .pulse { animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+  </style>
+</head>
+<body class="min-h-screen">
+
+<!-- Header -->
+<header class="border-b border-gray-800 px-6 py-4 flex items-center justify-between">
+  <div class="flex items-center gap-3">
+    <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
+      <i data-lucide="briefcase" class="w-4 h-4 text-white"></i>
+    </div>
+    <div>
+      <h1 class="font-semibold text-white text-lg">Job Application Dashboard</h1>
+      <p class="text-xs text-gray-500">Kazim Raza · F-1 OPT · Software Engineering & AI</p>
+    </div>
+  </div>
+  <div class="flex items-center gap-2">
+    <span id="pipeline-indicator" class="hidden items-center gap-2 text-xs text-indigo-400 pulse">
+      <span class="spinner"></span> Pipeline running...
+    </span>
+    <button onclick="openSettings()" class="btn-ghost flex items-center gap-2 mr-1">
+      <i data-lucide="settings" class="w-4 h-4"></i> Settings
+    </button>
+    <button onclick="openPipelineModal()" class="btn-primary flex items-center gap-2">
+      <i data-lucide="play" class="w-4 h-4"></i> Run Pipeline
+    </button>
+  </div>
+</header>
+
+<!-- Stats Row -->
+<div class="px-6 py-5 grid grid-cols-2 md:grid-cols-6 gap-4" id="stats-row">
+  <div class="card p-4 col-span-1">
+    <p class="text-xs text-gray-500 mb-1">Total Found</p>
+    <p class="text-2xl font-bold text-white" id="stat-total">—</p>
+  </div>
+  <div class="card p-4">
+    <p class="text-xs text-gray-500 mb-1">Qualified</p>
+    <p class="text-2xl font-bold text-blue-400" id="stat-qualified">—</p>
+  </div>
+  <div class="card p-4">
+    <p class="text-xs text-gray-500 mb-1">Applied</p>
+    <p class="text-2xl font-bold text-green-400" id="stat-applied">—</p>
+  </div>
+  <div class="card p-4">
+    <p class="text-xs text-gray-500 mb-1">Manual</p>
+    <p class="text-2xl font-bold text-yellow-400" id="stat-manual">—</p>
+  </div>
+  <div class="card p-4">
+    <p class="text-xs text-gray-500 mb-1">Skipped</p>
+    <p class="text-2xl font-bold text-red-400" id="stat-skipped">—</p>
+  </div>
+  <div class="card p-4">
+    <p class="text-xs text-gray-500 mb-1">Pending</p>
+    <p class="text-2xl font-bold text-gray-300" id="stat-pending">—</p>
+  </div>
+</div>
+
+<!-- Main Content -->
+<div class="px-6 pb-6 flex flex-col gap-4">
+
+  <!-- Filters & Search -->
+  <div class="flex flex-wrap items-center gap-3">
+    <input id="search-input" type="text" placeholder="Search title, company, location..."
+      class="w-64" oninput="filterJobs()"/>
+    <select id="status-filter" onchange="filterJobs()">
+      <option value="all">All Statuses</option>
+      <option value="qualified">Qualified</option>
+      <option value="applied">Applied</option>
+      <option value="manual_required">Manual Required</option>
+      <option value="pending">Pending</option>
+      <option value="skipped">Skipped</option>
+      <option value="rejected">Rejected</option>
+    </select>
+    <select id="source-filter" onchange="filterJobs()">
+      <option value="all">All Sources</option>
+      <option value="linkedin">LinkedIn</option>
+      <option value="indeed">Indeed</option>
+      <option value="remotive">Remotive</option>
+      <option value="jobicy">Jobicy</option>
+    </select>
+    <button onclick="loadJobs()" class="btn-ghost flex items-center gap-1">
+      <i data-lucide="refresh-cw" class="w-3 h-3"></i> Refresh
+    </button>
+    <span id="job-count" class="text-xs text-gray-500 ml-auto"></span>
+  </div>
+
+  <!-- Jobs Table -->
+  <div class="card overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-gray-800 text-left text-xs text-gray-500 uppercase tracking-wide">
+            <th class="px-4 py-3 font-medium">Job Title</th>
+            <th class="px-4 py-3 font-medium">Company</th>
+            <th class="px-4 py-3 font-medium">Location</th>
+            <th class="px-4 py-3 font-medium">Source</th>
+            <th class="px-4 py-3 font-medium cursor-pointer" onclick="sortByScore()">
+              Score <i data-lucide="chevrons-up-down" class="w-3 h-3 inline"></i>
+            </th>
+            <th class="px-4 py-3 font-medium">Status</th>
+            <th class="px-4 py-3 font-medium">Found</th>
+            <th class="px-4 py-3 font-medium">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="jobs-tbody">
+          <tr>
+            <td colspan="8" class="text-center py-12 text-gray-600">
+              <i data-lucide="loader" class="w-6 h-6 mx-auto mb-2 animate-spin"></i>
+              <p>Loading jobs...</p>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Pipeline Modal -->
+<div id="pipeline-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
+  <div class="card w-full max-w-2xl flex flex-col" style="max-height:85vh">
+    <div class="flex items-center justify-between p-5 border-b border-gray-800">
+      <h2 class="font-semibold text-white">Run Pipeline</h2>
+      <button onclick="closePipelineModal()" class="text-gray-500 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+    <div class="p-5 flex flex-col gap-4 overflow-y-auto flex-1">
+
+      <!-- Mode selector -->
+      <div id="mode-selector" class="grid grid-cols-2 gap-3">
+        <button onclick="selectMode('discover')" data-mode="discover"
+          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
+          <div class="flex items-center gap-2 mb-2">
+            <i data-lucide="search" class="w-4 h-4 text-indigo-400"></i>
+            <span class="font-medium text-white text-sm">Discover Only</span>
+          </div>
+          <p class="text-xs text-gray-500">Find and score new jobs from LinkedIn & Indeed. No applications sent.</p>
+        </button>
+        <button onclick="selectMode('tailor')" data-mode="tailor"
+          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
+          <div class="flex items-center gap-2 mb-2">
+            <i data-lucide="file-text" class="w-4 h-4 text-purple-400"></i>
+            <span class="font-medium text-white text-sm">Discover + Tailor</span>
+          </div>
+          <p class="text-xs text-gray-500">Find jobs and generate tailored resumes & cover letters. No apply.</p>
+        </button>
+        <button onclick="selectMode('full')" data-mode="full"
+          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
+          <div class="flex items-center gap-2 mb-2">
+            <i data-lucide="send" class="w-4 h-4 text-green-400"></i>
+            <span class="font-medium text-white text-sm">Full Pipeline</span>
+          </div>
+          <p class="text-xs text-gray-500">Discover → Score → Tailor → Auto-apply on LinkedIn & Indeed Easy Apply.</p>
+        </button>
+        <button onclick="selectMode('report')" data-mode="report"
+          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
+          <div class="flex items-center gap-2 mb-2">
+            <i data-lucide="bar-chart-2" class="w-4 h-4 text-yellow-400"></i>
+            <span class="font-medium text-white text-sm">Generate Report</span>
+          </div>
+          <p class="text-xs text-gray-500">Create today's Markdown report and send email summary.</p>
+        </button>
+      </div>
+
+      <!-- Log output -->
+      <div id="log-container" class="hidden flex flex-col gap-0">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs text-gray-500 font-mono">Live output</span>
+          <button onclick="clearLogs()" class="text-xs text-gray-600 hover:text-gray-400">Clear</button>
+        </div>
+        <div id="log-output"
+          class="bg-black rounded-lg p-3 overflow-y-auto text-xs font-mono"
+          style="height:280px; min-height:280px">
+        </div>
+      </div>
+    </div>
+    <div class="p-5 border-t border-gray-800 flex items-center justify-between">
+      <span id="pipeline-status-text" class="text-xs text-gray-500"></span>
+      <div class="flex gap-2">
+        <button onclick="closePipelineModal()" class="btn-ghost">Close</button>
+        <button id="run-btn" onclick="startPipeline()" class="btn-primary flex items-center gap-2" disabled>
+          <i data-lucide="play" class="w-4 h-4"></i> Start
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div id="settings-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
+  <div class="card w-full max-w-2xl flex flex-col" style="max-height:90vh">
+    <div class="flex items-center justify-between p-5 border-b border-gray-800">
+      <div class="flex items-center gap-2">
+        <i data-lucide="settings" class="w-4 h-4 text-indigo-400"></i>
+        <h2 class="font-semibold text-white">Search Settings</h2>
+      </div>
+      <button onclick="closeSettings()" class="text-gray-500 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <div class="p-5 overflow-y-auto flex-1 flex flex-col gap-6 text-sm">
+
+      <!-- Roles to search -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-xs text-gray-500 uppercase tracking-wide font-medium">Job Roles to Search</p>
+          <span class="text-xs text-gray-600">Click × to remove · Type + Enter to add</span>
+        </div>
+        <div id="keywords-tags" class="flex flex-wrap gap-2 p-3 rounded-lg bg-black border border-gray-800 min-h-12 mb-2"></div>
+        <div class="flex gap-2">
+          <input id="keyword-input" type="text" placeholder="Add a role, e.g. React Native Developer"
+            class="flex-1" onkeydown="if(event.key==='Enter') addKeyword()"/>
+          <button onclick="addKeyword()" class="btn-ghost text-xs px-4">Add</button>
+        </div>
+      </div>
+
+      <!-- Excluded seniority -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-xs text-gray-500 uppercase tracking-wide font-medium">Exclude These Seniority Signals</p>
+          <span class="text-xs text-gray-600">Jobs containing these words are skipped</span>
+        </div>
+        <div id="excluded-tags" class="flex flex-wrap gap-2 p-3 rounded-lg bg-black border border-red-900 min-h-10 mb-2"></div>
+        <div class="flex gap-2">
+          <input id="excluded-input" type="text" placeholder='e.g. "senior" or "5+ years"'
+            class="flex-1" onkeydown="if(event.key==='Enter') addExcluded()"/>
+          <button onclick="addExcluded()" class="btn-ghost text-xs px-4">Add</button>
+        </div>
+      </div>
+
+      <!-- Preferred seniority -->
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <p class="text-xs text-gray-500 uppercase tracking-wide font-medium">Preferred Seniority Signals</p>
+          <span class="text-xs text-gray-600">Jobs containing these get a score boost</span>
+        </div>
+        <div id="preferred-tags" class="flex flex-wrap gap-2 p-3 rounded-lg bg-black border border-green-900 min-h-10 mb-2"></div>
+        <div class="flex gap-2">
+          <input id="preferred-input" type="text" placeholder='e.g. "entry level" or "intern"'
+            class="flex-1" onkeydown="if(event.key==='Enter') addPreferred()"/>
+          <button onclick="addPreferred()" class="btn-ghost text-xs px-4">Add</button>
+        </div>
+      </div>
+
+      <!-- Min score -->
+      <div>
+        <p class="text-xs text-gray-500 uppercase tracking-wide font-medium mb-3">Minimum Match Score to Qualify</p>
+        <div class="flex items-center gap-4">
+          <input type="range" id="score-slider" min="30" max="90" step="5"
+            oninput="document.getElementById('score-val').textContent=this.value"
+            class="flex-1 accent-indigo-500" style="background:transparent;border:none;padding:0"/>
+          <span class="font-mono font-bold text-indigo-400 text-lg w-10 text-right" id="score-val">60</span>
+          <span class="text-gray-500 text-xs">/ 100</span>
+        </div>
+        <p class="text-xs text-gray-600 mt-1">Raise this to be more selective · Lower it to see more jobs</p>
+      </div>
+
+    </div>
+
+    <div class="p-5 border-t border-gray-800 flex items-center justify-between">
+      <p class="text-xs text-gray-600">Changes take effect on next pipeline run</p>
+      <div class="flex gap-2">
+        <button onclick="closeSettings()" class="btn-ghost">Cancel</button>
+        <button onclick="saveSettings()" class="btn-primary flex items-center gap-2">
+          <i data-lucide="save" class="w-4 h-4"></i> Save Settings
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Job Detail Modal -->
+<div id="detail-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
+  <div class="card w-full max-w-xl flex flex-col" style="max-height:85vh">
+    <div class="flex items-center justify-between p-5 border-b border-gray-800">
+      <h2 class="font-semibold text-white" id="detail-title">Job Detail</h2>
+      <button onclick="closeDetailModal()" class="text-gray-500 hover:text-white">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+    <div id="detail-body" class="p-5 overflow-y-auto flex-1 flex flex-col gap-4 text-sm"></div>
+  </div>
+</div>
+
+<script>
+let allJobs = [];
+let selectedMode = null;
+let scoreSort = -1; // -1 = desc
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+document.addEventListener("DOMContentLoaded", () => {
+  lucide.createIcons();
+  loadStats();
+  loadJobs();
+  pollPipelineStatus();
+});
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+async function loadStats() {
+  const r = await fetch("/api/stats");
+  const s = await r.json();
+  document.getElementById("stat-total").textContent = s.total;
+  document.getElementById("stat-qualified").textContent = s.qualified;
+  document.getElementById("stat-applied").textContent = s.applied;
+  document.getElementById("stat-manual").textContent = s.manual_required;
+  document.getElementById("stat-skipped").textContent = s.skipped;
+  document.getElementById("stat-pending").textContent = s.pending;
+}
+
+// ── Jobs Table ────────────────────────────────────────────────────────────────
+async function loadJobs() {
+  const r = await fetch("/api/jobs");
+  allJobs = await r.json();
+  renderJobs(allJobs);
+}
+
+function filterJobs() {
+  const search = document.getElementById("search-input").value.toLowerCase();
+  const status = document.getElementById("status-filter").value;
+  const source = document.getElementById("source-filter").value;
+
+  let filtered = allJobs;
+  if (status !== "all") filtered = filtered.filter(j => j.status === status);
+  if (source !== "all") filtered = filtered.filter(j => (j.source || "").startsWith(source));
+  if (search) filtered = filtered.filter(j =>
+    j.title.toLowerCase().includes(search) ||
+    j.company.toLowerCase().includes(search) ||
+    j.location.toLowerCase().includes(search)
+  );
+  renderJobs(filtered);
+}
+
+function sortByScore() {
+  scoreSort *= -1;
+  allJobs.sort((a, b) => scoreSort * (b.match_score - a.match_score));
+  filterJobs();
+}
+
+function scoreClass(s) {
+  if (s >= 70) return "score-high";
+  if (s >= 50) return "score-medium";
+  return "score-low";
+}
+
+function badgeHtml(status) {
+  const label = status.replace("_", " ");
+  return `<span class="badge-${status} px-2 py-0.5 rounded-full text-xs font-medium capitalize">${label}</span>`;
+}
+
+function sourceHtml(source) {
+  const s = (source || "").split("/")[0];
+  const colors = { linkedin:"bg-blue-700", indeed:"bg-blue-600", remotive:"bg-purple-700",
+                   jobicy:"bg-green-700", jsearch:"bg-yellow-700" };
+  const cls = colors[s] || "bg-gray-700";
+  return `<span class="${cls} text-white px-2 py-0.5 rounded text-xs">${s}</span>`;
+}
+
+function renderJobs(jobs) {
+  const tbody = document.getElementById("jobs-tbody");
+  document.getElementById("job-count").textContent = `${jobs.length} job${jobs.length !== 1 ? "s" : ""}`;
+
+  if (!jobs.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-center py-12 text-gray-600">
+      <i data-lucide="inbox" class="w-6 h-6 mx-auto mb-2"></i>
+      <p>No jobs found. Run the pipeline to discover jobs.</p></td></tr>`;
+    lucide.createIcons();
+    return;
+  }
+
+  tbody.innerHTML = jobs.map(j => `
+    <tr class="border-b border-gray-800 cursor-pointer" onclick="openDetail('${j.job_id}')">
+      <td class="px-4 py-3">
+        <div class="font-medium text-white text-sm leading-tight">${escHtml(j.title)}</div>
+      </td>
+      <td class="px-4 py-3 text-gray-300 text-sm">${escHtml(j.company)}</td>
+      <td class="px-4 py-3 text-gray-400 text-xs">${escHtml(j.location)}</td>
+      <td class="px-4 py-3">${sourceHtml(j.source)}</td>
+      <td class="px-4 py-3">
+        <span class="font-mono font-bold text-sm ${scoreClass(j.match_score)}">${j.match_score || "—"}</span>
+      </td>
+      <td class="px-4 py-3">${badgeHtml(j.status)}</td>
+      <td class="px-4 py-3 text-gray-500 text-xs">${j.date_found}</td>
+      <td class="px-4 py-3">
+        <div class="flex items-center gap-2" onclick="event.stopPropagation()">
+          <a href="${escHtml(j.url)}" target="_blank"
+            class="text-indigo-400 hover:text-indigo-300 text-xs flex items-center gap-1">
+            <i data-lucide="external-link" class="w-3 h-3"></i>
+          </a>
+          ${j.has_resume ? `
+            <a href="/api/download/resume/${j.job_id}/pdf" class="text-green-500 hover:text-green-400" title="Download Resume PDF">
+              <i data-lucide="file-down" class="w-3 h-3"></i>
+            </a>` : ""}
+          ${j.has_cover_letter ? `
+            <a href="/api/download/cover/${j.job_id}/pdf" class="text-purple-400 hover:text-purple-300" title="Download Cover Letter PDF">
+              <i data-lucide="mail" class="w-3 h-3"></i>
+            </a>` : ""}
+        </div>
+      </td>
+    </tr>
+  `).join("");
+  lucide.createIcons();
+}
+
+// ── Job Detail Modal ──────────────────────────────────────────────────────────
+async function openDetail(jobId) {
+  const r = await fetch(`/api/job/${jobId}`);
+  const j = await r.json();
+
+  document.getElementById("detail-title").textContent = `${j.title} @ ${j.company}`;
+  const bd = document.getElementById("detail-body");
+
+  const scoreRows = j.score_breakdown
+    ? Object.entries(j.score_breakdown)
+        .filter(([k]) => k !== "total")
+        .map(([k, v]) => `<tr class="border-b border-gray-800">
+          <td class="py-1 text-gray-400 capitalize">${k.replace("_"," ")}</td>
+          <td class="py-1 font-mono text-right ${scoreClass(v.score)}">${v.score}</td>
+          <td class="py-1 text-gray-500 text-xs pl-3">${v.reason || (v.matched||[]).join(", ")}</td>
+        </tr>`).join("")
+    : "";
+
+  bd.innerHTML = `
+    <div class="flex flex-wrap gap-2 items-center">
+      ${badgeHtml(j.status)}
+      ${sourceHtml(j.source)}
+      <span class="text-xs text-gray-500">${j.location}</span>
+      <a href="${escHtml(j.url)}" target="_blank"
+        class="text-indigo-400 text-xs flex items-center gap-1 ml-auto hover:underline">
+        Open Job <i data-lucide="external-link" class="w-3 h-3"></i>
+      </a>
+    </div>
+
+    ${j.score_breakdown ? `
+    <div>
+      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Score Breakdown — ${j.match_score}/100</p>
+      <table class="w-full text-sm">${scoreRows}</table>
+    </div>` : ""}
+
+    ${j.skip_reason ? `<div class="bg-red-950 border border-red-800 rounded-lg p-3 text-xs text-red-300">
+      <strong>Skip reason:</strong> ${escHtml(j.skip_reason)}</div>` : ""}
+
+    <div>
+      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Update Status</p>
+      <div class="flex flex-wrap gap-2">
+        ${["applied","manual_required","qualified","rejected","pending"].map(s =>
+          `<button onclick="updateStatus('${j.job_id}','${s}')"
+            class="btn-ghost text-xs">${s.replace("_"," ")}</button>`
+        ).join("")}
+      </div>
+    </div>
+
+    <div>
+      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">AI Resume & Cover Letter</p>
+      <div class="flex flex-wrap gap-2 items-center">
+        <button onclick="tailorJob('${j.job_id}')" id="tailor-btn-${j.job_id}"
+          class="btn-primary text-xs flex items-center gap-2">
+          <i data-lucide="sparkles" class="w-3 h-3"></i>
+          ${j.has_resume ? "Re-Tailor Resume" : "Tailor Resume + Cover Letter"}
+        </button>
+        ${j.has_resume ? `
+          <a href="/api/download/resume/${j.job_id}/pdf" class="btn-ghost text-xs flex items-center gap-1">
+            <i data-lucide="file-text" class="w-3 h-3"></i> Resume PDF</a>
+          <a href="/api/download/resume/${j.job_id}/docx" class="btn-ghost text-xs flex items-center gap-1">
+            <i data-lucide="file-text" class="w-3 h-3"></i> Resume DOCX</a>` : ""}
+        ${j.has_cover_letter ? `
+          <a href="/api/download/cover/${j.job_id}/pdf" class="btn-ghost text-xs flex items-center gap-1">
+            <i data-lucide="mail" class="w-3 h-3"></i> Cover PDF</a>
+          <a href="/api/download/cover/${j.job_id}/docx" class="btn-ghost text-xs flex items-center gap-1">
+            <i data-lucide="mail" class="w-3 h-3"></i> Cover DOCX</a>` : ""}
+      </div>
+      <p class="text-xs text-gray-600 mt-2">Groq (Llama 3.3) will rewrite your resume into your exact LaTeX format, optimized for ATS. Cover letter generated too.</p>
+    </div>
+
+    ${j.logs && j.logs.length ? `
+    <div>
+      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Activity Log</p>
+      <div class="flex flex-col gap-1">
+        ${j.logs.map(l => `
+          <div class="flex items-start gap-3 text-xs border-b border-gray-800 pb-1">
+            <span class="text-gray-600 font-mono w-16 shrink-0">${l.time}</span>
+            <span class="text-indigo-400 w-20 shrink-0 capitalize">${l.event}</span>
+            <span class="text-gray-400">${escHtml(l.detail)}</span>
+          </div>`).join("")}
+      </div>
+    </div>` : ""}
+  `;
+
+  document.getElementById("detail-modal").classList.remove("hidden");
+  lucide.createIcons();
+}
+
+function closeDetailModal() {
+  document.getElementById("detail-modal").classList.add("hidden");
+}
+
+async function updateStatus(jobId, status) {
+  await fetch(`/api/job/${jobId}/status`, {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({status})
+  });
+  closeDetailModal();
+  loadJobs();
+  loadStats();
+}
+
+// ── Pipeline Modal ────────────────────────────────────────────────────────────
+function openPipelineModal() {
+  document.getElementById("pipeline-modal").classList.remove("hidden");
+  document.getElementById("log-container").classList.add("hidden");
+  document.getElementById("mode-selector").classList.remove("hidden");
+  document.getElementById("pipeline-status-text").textContent = "Select a mode to begin";
+  document.getElementById("run-btn").disabled = true;
+  lucide.createIcons();
+}
+
+function closePipelineModal() {
+  document.getElementById("pipeline-modal").classList.add("hidden");
+  selectedMode = null;
+  document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("border-indigo-500","bg-indigo-950"));
+  document.getElementById("run-btn").disabled = true;
+}
+
+function selectMode(mode) {
+  selectedMode = mode;
+  document.querySelectorAll(".mode-btn").forEach(b => {
+    const active = b.dataset.mode === mode;
+    b.classList.toggle("border-indigo-500", active);
+    b.classList.toggle("bg-indigo-950", active);
+    b.classList.toggle("border-transparent", !active);
+  });
+  document.getElementById("run-btn").disabled = false;
+  document.getElementById("pipeline-status-text").textContent = `Mode: ${mode}`;
+}
+
+let sseSource = null;
+
+async function startPipeline() {
+  if (!selectedMode) return;
+  const r = await fetch("/api/pipeline/run", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({mode: selectedMode})
+  });
+  if (!r.ok) {
+    const e = await r.json();
+    alert(e.error || "Failed to start pipeline");
+    return;
+  }
+
+  document.getElementById("log-container").classList.remove("hidden");
+  document.getElementById("log-output").innerHTML = "";
+  document.getElementById("run-btn").disabled = true;
+  document.getElementById("pipeline-status-text").textContent = "Running...";
+  document.getElementById("pipeline-indicator").classList.remove("hidden");
+  document.getElementById("pipeline-indicator").classList.add("flex");
+
+  if (sseSource) sseSource.close();
+  sseSource = new EventSource("/api/pipeline/logs");
+  sseSource.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.type === "ping" || data.type === "connected") return;
+    appendLog(data);
+    if (data.type === "done" || data.type === "error") {
+      sseSource.close();
+      document.getElementById("run-btn").disabled = false;
+      document.getElementById("pipeline-status-text").textContent =
+        data.type === "done" ? "✓ Pipeline complete" : "✗ Pipeline failed";
+      document.getElementById("pipeline-indicator").classList.add("hidden");
+      loadJobs();
+      loadStats();
+    }
+  };
+}
+
+function appendLog(data) {
+  const out = document.getElementById("log-output");
+  const div = document.createElement("div");
+  div.className = "log-line";
+  const msg = data.msg || "";
+  if (msg.includes("[ERROR]") || msg.includes("error") || msg.includes("Error"))
+    div.classList.add("log-error");
+  else if (msg.includes("[WARNING]") || msg.includes("SKIP"))
+    div.classList.add("log-warn");
+  else if (data.type === "done")
+    div.classList.add("log-done");
+  else
+    div.classList.add("log-info");
+  div.textContent = msg;
+  out.appendChild(div);
+  out.scrollTop = out.scrollHeight;
+}
+
+function clearLogs() {
+  document.getElementById("log-output").innerHTML = "";
+}
+
+// ── Pipeline polling ──────────────────────────────────────────────────────────
+function pollPipelineStatus() {
+  setInterval(async () => {
+    const r = await fetch("/api/pipeline/status");
+    const s = await r.json();
+    const ind = document.getElementById("pipeline-indicator");
+    if (s.running) {
+      ind.classList.remove("hidden");
+      ind.classList.add("flex");
+    } else {
+      ind.classList.add("hidden");
+      ind.classList.remove("flex");
+    }
+  }, 5000);
+}
+
+// ── utils ─────────────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
+// ── Tailor single job ─────────────────────────────────────────────────────────
+async function tailorJob(jobId) {
+  const btn = document.getElementById(`tailor-btn-${jobId}`);
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner"></span> Tailoring...`;
+  }
+
+  // Open pipeline log panel so user sees progress
+  document.getElementById("pipeline-modal").classList.remove("hidden");
+  document.getElementById("log-container").classList.remove("hidden");
+  document.getElementById("log-output").innerHTML = "";
+  document.getElementById("pipeline-status-text").textContent = "Tailoring resume with Claude...";
+  document.getElementById("mode-selector").classList.add("hidden");
+
+  const r = await fetch(`/api/job/${jobId}/tailor`, { method: "POST" });
+  if (!r.ok) {
+    showToast("Failed to start tailoring");
+    if (btn) { btn.disabled = false; btn.innerHTML = `<i data-lucide="sparkles" class="w-3 h-3"></i> Tailor Resume`; }
+    return;
+  }
+
+  if (sseSource) sseSource.close();
+  sseSource = new EventSource("/api/pipeline/logs");
+  sseSource.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.type === "ping" || data.type === "connected") return;
+    appendLog(data);
+    if (data.type === "done" || data.type === "error") {
+      sseSource.close();
+      document.getElementById("pipeline-status-text").textContent =
+        data.type === "done" ? "✓ Done! Download links updated." : "✗ Tailoring failed";
+      document.getElementById("run-btn").disabled = false;
+      if (data.type === "done") {
+        showToast("Resume & cover letter ready — check Downloads in the job detail.");
+        closeDetailModal();
+        loadJobs();
+      }
+    }
+  };
+}
+
+// ── Settings ──────────────────────────────────────────────────────────────────
+let settingsData = {};
+
+async function openSettings() {
+  const r = await fetch("/api/settings");
+  settingsData = await r.json();
+  renderTags("keywords-tags", settingsData.search_keywords || [], "keyword", "#6366f1");
+  renderTags("excluded-tags", settingsData.excluded_seniority || [], "excluded", "#ef4444");
+  renderTags("preferred-tags", settingsData.preferred_seniority || [], "preferred", "#22c55e");
+  const score = settingsData.min_match_score || 60;
+  document.getElementById("score-slider").value = score;
+  document.getElementById("score-val").textContent = score;
+  document.getElementById("settings-modal").classList.remove("hidden");
+  lucide.createIcons();
+}
+
+function closeSettings() {
+  document.getElementById("settings-modal").classList.add("hidden");
+}
+
+function renderTags(containerId, items, type, color) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = items.map((item, i) => `
+    <span class="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium"
+      style="background:${color}22; border:1px solid ${color}55; color:${color}cc">
+      ${escHtml(item)}
+      <button onclick="removeTag('${type}',${i})" class="ml-1 hover:opacity-100 opacity-60 font-bold">×</button>
+    </span>
+  `).join("");
+}
+
+function removeTag(type, index) {
+  const map = {
+    keyword: "search_keywords",
+    excluded: "excluded_seniority",
+    preferred: "preferred_seniority"
+  };
+  const key = map[type];
+  settingsData[key].splice(index, 1);
+  const colors = { keyword: "#6366f1", excluded: "#ef4444", preferred: "#22c55e" };
+  const containerMap = {
+    keyword: "keywords-tags",
+    excluded: "excluded-tags",
+    preferred: "preferred-tags"
+  };
+  renderTags(containerMap[type], settingsData[key], type, colors[type]);
+}
+
+function addKeyword() {
+  const input = document.getElementById("keyword-input");
+  const val = input.value.trim();
+  if (!val) return;
+  if (!settingsData.search_keywords) settingsData.search_keywords = [];
+  if (!settingsData.search_keywords.includes(val)) {
+    settingsData.search_keywords.push(val);
+    renderTags("keywords-tags", settingsData.search_keywords, "keyword", "#6366f1");
+  }
+  input.value = "";
+}
+
+function addExcluded() {
+  const input = document.getElementById("excluded-input");
+  const val = input.value.trim().toLowerCase();
+  if (!val) return;
+  if (!settingsData.excluded_seniority) settingsData.excluded_seniority = [];
+  if (!settingsData.excluded_seniority.includes(val)) {
+    settingsData.excluded_seniority.push(val);
+    renderTags("excluded-tags", settingsData.excluded_seniority, "excluded", "#ef4444");
+  }
+  input.value = "";
+}
+
+function addPreferred() {
+  const input = document.getElementById("preferred-input");
+  const val = input.value.trim().toLowerCase();
+  if (!val) return;
+  if (!settingsData.preferred_seniority) settingsData.preferred_seniority = [];
+  if (!settingsData.preferred_seniority.includes(val)) {
+    settingsData.preferred_seniority.push(val);
+    renderTags("preferred-tags", settingsData.preferred_seniority, "preferred", "#22c55e");
+  }
+  input.value = "";
+}
+
+async function saveSettings() {
+  settingsData.min_match_score = parseInt(document.getElementById("score-slider").value);
+  const r = await fetch("/api/settings", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(settingsData)
+  });
+  if (r.ok) {
+    closeSettings();
+    showToast("Settings saved! Changes apply on next pipeline run.");
+  }
+}
+
+function showToast(msg) {
+  const t = document.createElement("div");
+  t.className = "fixed bottom-6 right-6 bg-indigo-600 text-white text-sm px-4 py-3 rounded-lg shadow-lg z-50 flex items-center gap-2";
+  t.innerHTML = `<i data-lucide="check-circle" class="w-4 h-4"></i> ${msg}`;
+  document.body.appendChild(t);
+  lucide.createIcons();
+  setTimeout(() => t.remove(), 3000);
+}
+
+// Close modals on background click
+document.getElementById("pipeline-modal").addEventListener("click", function(e) {
+  if (e.target === this) closePipelineModal();
+});
+document.getElementById("detail-modal").addEventListener("click", function(e) {
+  if (e.target === this) closeDetailModal();
+});
+document.getElementById("settings-modal").addEventListener("click", function(e) {
+  if (e.target === this) closeSettings();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+# Environment & secrets
+.env
+
+# Database (personal job data)
+*.db
+*.sqlite
+
+# Generated output (personal resumes & cover letters)
+output/
+reports/
+logs/
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+test_resume.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,136 @@
+"""
+Main orchestrator — runs the full job application pipeline.
+Can be invoked directly (python main.py) or by the scheduler.
+"""
+
+import logging
+import sys
+import time
+from pathlib import Path
+
+from database.db import init_db, get_session
+from database.models import Job
+from modules.job_discovery import discover_jobs
+from modules.eligibility_checker import check_eligibility
+from modules.resume_tailor import tailor_resume
+from modules.cover_letter import generate_cover_letter
+from modules.application_automation import apply_to_all
+from modules.daily_report import generate_report, send_email_summary
+import config
+
+# ── Logging setup ─────────────────────────────────────────────────────────────
+
+def setup_logging():
+    log_file = config.LOGS_DIR / f"run_{__import__('datetime').datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+    handlers = [
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler(log_file, encoding="utf-8"),
+    ]
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
+        datefmt="%H:%M:%S",
+        handlers=handlers,
+    )
+    return logging.getLogger("main")
+
+
+def run_pipeline(auto_apply: bool = True):
+    logger = setup_logging()
+    logger.info("=" * 60)
+    logger.info("JOB APPLICATION PIPELINE STARTING")
+    logger.info("=" * 60)
+
+    # 1. Initialize DB
+    init_db()
+    logger.info("Database initialized.")
+
+    # 2. Discover jobs
+    logger.info("\n[STEP 1] Discovering jobs...")
+    new_job_ids = discover_jobs()
+    logger.info("New jobs found: %d", len(new_job_ids))
+
+    if not new_job_ids:
+        logger.info("No new jobs. Generating report anyway.")
+        report = generate_report()
+        send_email_summary(report)
+        return
+
+    # 3. Score and filter
+    logger.info("\n[STEP 2] Scoring and filtering jobs...")
+    qualified_ids, skipped_ids = check_eligibility(new_job_ids)
+    logger.info("Qualified: %d | Skipped: %d", len(qualified_ids), len(skipped_ids))
+
+    if not qualified_ids:
+        logger.info("No qualifying jobs today. Generating report.")
+        report = generate_report()
+        send_email_summary(report)
+        return
+
+    # Re-fetch qualified Job objects in a fresh session for tailoring
+    session = get_session()
+    qualified_jobs = session.query(Job).filter(Job.job_id.in_(qualified_ids)).all()
+    session.close()
+
+    # 4. Tailor resumes and cover letters
+    logger.info("\n[STEP 3] Tailoring resumes and cover letters...")
+    failed_ids = []
+    for job in qualified_jobs:
+        try:
+            tailor_resume(job)
+            generate_cover_letter(job)
+            logger.info("  Done: %s @ %s", job.title, job.company)
+            time.sleep(1)  # avoid API rate limits
+        except Exception as e:
+            logger.error("  FAILED tailoring for %s: %s", job.job_id, e)
+            failed_ids.append(job.job_id)
+
+    ready_ids = [j.job_id for j in qualified_jobs if j.job_id not in failed_ids]
+
+    # Re-fetch for apply step
+    session = get_session()
+    ready_to_apply = session.query(Job).filter(Job.job_id.in_(ready_ids)).all()
+    session.close()
+
+    # 5. Apply
+    if auto_apply and ready_to_apply:
+        logger.info("\n[STEP 4] Applying to %d jobs...", len(ready_to_apply))
+        results = apply_to_all(ready_to_apply)
+        logger.info(
+            "Applied: %d | Manual: %d | Errors: %d",
+            len(results["applied"]),
+            len(results["manual_required"]),
+            len(results["error"]),
+        )
+    else:
+        logger.info("\n[STEP 4] Auto-apply disabled. Skipping application step.")
+
+    # 6. Report
+    logger.info("\n[STEP 5] Generating daily report...")
+    report = generate_report()
+    logger.info("Report: %s", report)
+    send_email_summary(report)
+
+    logger.info("\nPIPELINE COMPLETE.")
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Job Application Pipeline")
+    parser.add_argument("--no-apply", action="store_true", help="Skip auto-apply (tailor only)")
+    parser.add_argument("--discover-only", action="store_true", help="Only discover and score jobs")
+    parser.add_argument("--report-only", action="store_true", help="Only generate today's report")
+    args = parser.parse_args()
+
+    if args.report_only:
+        setup_logging()
+        init_db()
+        report = generate_report()
+        send_email_summary(report)
+    elif args.discover_only:
+        setup_logging()
+        init_db()
+        jobs = discover_jobs()
+        check_eligibility(jobs)
+    else:
+        run_pipeline(auto_apply=not args.no_apply)

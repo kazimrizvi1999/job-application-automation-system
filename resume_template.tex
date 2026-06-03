@@ -1,0 +1,182 @@
+\documentclass[letterpaper,11pt]{article}
+\usepackage{latexsym}
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{verbatim}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\usepackage[english]{babel}
+\usepackage{tabularx}
+\input{glyphtounicode}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\addtolength{\oddsidemargin}{-0.5in}
+\addtolength{\evensidemargin}{-0.5in}
+\addtolength{\textwidth}{1in}
+\addtolength{\topmargin}{-.5in}
+\addtolength{\textheight}{1.0in}
+
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+
+\titleformat{\section}{
+  \vspace{-4pt}\scshape\raggedright\large
+}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+
+\pdfgentounicode=1
+
+\newcommand{\resumeItem}[1]{
+  \item\small{{#1 \vspace{-2pt}}}
+}
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+    \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeProjectHeading}[2]{
+    \item
+    \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
+      \small#1 & #2 \\
+    \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeSubItem}[1]{\resumeItem{#1}\vspace{-4pt}}
+\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+
+\begin{document}
+
+%----------HEADING----------
+\begin{center}
+    \textbf{\Huge \scshape Kazim Raza} \\ \vspace{1pt}
+    \small 224-262-0563 $|$ \href{mailto:kazimrizvi1999@gmail.com}{\underline{kazimrizvi1999@gmail.com}} $|$
+    \href{https://linkedin.com/in/rizvi-kazim/}{\underline{linkedin.com/in/rizvi-kazim/}} $|$
+    \href{https://github.com/kazimrizvi1999}{\underline{github.com/kazimrizvi1999}}
+\end{center}
+
+%-----------SUMMARY-----------
+\section{Summary}
+\small{<<SUMMARY>>}
+
+%-----------EDUCATION-----------
+\section{Education}
+  \resumeSubHeadingListStart
+    \resumeSubheading
+      {Indiana Institute of Technology}{Fort Wayne, Indiana}
+      {Master of Science in Information Systems}{Aug 2025 -- Dec 2026}
+    \resumeSubheading
+      {NED University}{Karachi, PK}
+      {Bachelor's in Electrical Engineering}{Aug 2019 -- Aug 2023}
+  \resumeSubHeadingListEnd
+
+%-----------EXPERIENCE-----------
+\section{Experience}
+  \resumeSubHeadingListStart
+
+    \resumeSubheading
+      {Frontend Engineer}{Dec 2023 -- Mar 2024}
+      {SwagKicks Technologies - Full Time}{Karachi, Pakistan}
+      \resumeItemListStart
+        <<EXP_SWAGKICKS>>
+      \resumeItemListEnd
+
+    \resumeSubheading
+      {Frontend Engineer}{Oct 2023 -- Dec 2023}
+      {Shispare - Full Time}{Karachi, Pakistan}
+      \resumeItemListStart
+        <<EXP_SHISPARE>>
+      \resumeItemListEnd
+
+    \resumeSubheading
+      {Backend Developer}{Sep 2022 -- Nov 2022}
+      {BenchMatrix - Internship}{Karachi, Pakistan}
+      \resumeItemListStart
+        <<EXP_BENCHMATRIX>>
+      \resumeItemListEnd
+
+    \resumeSubheading
+      {Frontend Engineer}{Apr 2022 -- Jul 2022}
+      {Catalyst IT Solutions - Part Time}{Karachi, Pakistan}
+      \resumeItemListStart
+        <<EXP_CATALYST>>
+      \resumeItemListEnd
+
+  \resumeSubHeadingListEnd
+
+%-----------PROJECTS-----------
+\section{Projects}
+  \resumeSubHeadingListStart
+
+    \resumeProjectHeading
+      {\textbf{Insurance CRM System} $|$ \emph{React JS, Node JS, MongoDB}}{}
+      \resumeItemListStart
+        <<PROJECT_INSURANCE>>
+      \resumeItemListEnd
+
+    \resumeProjectHeading
+      {\textbf{Al Kausar Application Management System} $|$ \emph{ReactJS, NodeJS, MongoDB, RESTful APIs}}{}
+      \resumeItemListStart
+        <<PROJECT_ALKAUSAR>>
+      \resumeItemListEnd
+
+    \resumeProjectHeading
+      {\textbf{Inventory Management System} $|$ \emph{ASP.NET MVC, C\#, SQL Server, Entity Framework}}{}
+      \resumeItemListStart
+        <<PROJECT_INVENTORY>>
+      \resumeItemListEnd
+
+  \resumeSubHeadingListEnd
+
+%-----------TECHNICAL SKILLS-----------
+\section{Technical Skills}
+ \begin{itemize}[leftmargin=0.15in, label={}]
+    \small{\item{
+     \textbf{Languages}{: <<SKILLS_LANGUAGES>>} \\
+     \textbf{Frameworks \& Libraries}{: <<SKILLS_FRAMEWORKS>>} \\
+     \textbf{Machine Learning}{: <<SKILLS_ML>>} \\
+     \textbf{Concepts}{: <<SKILLS_CONCEPTS>>} \\
+     \textbf{Developer Tools}{: <<SKILLS_TOOLS>>}
+    }}
+ \end{itemize}
+
+%-----------COMPETITIONS-----------
+\section{Competitions}
+  \resumeSubHeadingListStart
+    \resumeProjectHeading
+      {\textbf{SWAGKICKS HACKATHON} $|$ \emph{1st Place}}{July 2023}
+      \resumeItemListStart
+        \resumeItem{Developed a customized web scraping tool for data extraction addressing the specified problem statements}
+        \resumeItem{Technologies utilized: Tkinter, Beautiful Soup, Python}
+        \resumeItem{Received Prize of PKR 50,000}
+      \resumeItemListEnd
+    \resumeProjectHeading
+      {\textbf{SASTATICKET HACKATHON} $|$ \emph{Runner Up}}{May 2023}
+      \resumeItemListStart
+        \resumeItem{Award-winning tech startup idea for the Pakistani intra-city bus travel market}
+        \resumeItem{Developed a Minimum Viable Product (MVP) for comprehensive bus travel}
+        \resumeItem{Received Prize of PKR 50,000}
+      \resumeItemListEnd
+    \resumeProjectHeading
+      {\textbf{HARVARD PROJECT FOR ASIAN INTERNATIONAL RELATION} $|$ \emph{Delegate}}{Feb 2021}
+      \resumeItemListStart
+        \resumeItem{Selected as a delegate for the HPAIR conference 2021 from a pool of 10,000+ applicants}
+        \resumeItem{Engaged in discussions on critical economic, political, and social issues in the Asia-Pacific region}
+        \resumeItem{Networked with professionals from government, business, and professors, including notable speakers and thought leaders}
+      \resumeItemListEnd
+  \resumeSubHeadingListEnd
+
+\end{document}
