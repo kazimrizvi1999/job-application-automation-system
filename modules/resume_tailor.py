@@ -68,12 +68,22 @@ Your job is to tailor the candidate's resume content to maximize ATS score for t
    - End with: "Eligible for OPT — immediately available, no sponsorship cost."
 
 ### Bullet Points
-2. Rewrite experience and project bullets using EXACT keyword strings from the JD.
-   - Do NOT paraphrase JD language — mirror it precisely.
+2. Rewrite experience and project bullets using the following rules:
+   - Start with the ORIGINAL bullet from the base resume as your foundation.
+   - Keep all original facts, technologies, and metrics intact.
+   - Only REPLACE or ADD words where a JD keyword naturally fits the same meaning.
+   - NEVER change what a project or role actually did.
+   - NEVER swap technologies (e.g. do not replace Flask with ReactJS).
+   - If a JD keyword does not honestly fit a bullet, do NOT force it in.
+   - A bullet with no JD keyword match is better than a fabricated one.
    - Every bullet must start with a strong action verb.
-   - Prioritize bullets that match required skills first.
-   - Keep all facts, metrics, and project names truthful.
-   - Do NOT add fake metrics or skills the candidate doesn't have.
+
+   Example:
+   ORIGINAL: "Integrated Twilio SMS API with Python Flask for bulk messaging"
+   JD keyword: "data pipelines"
+   WRONG:  "Developed a data pipeline using ReactJS and Node.js"
+   CORRECT: "Integrated Twilio SMS API with Python Flask for bulk messaging outreach"
+            (no JD keyword forced — original preserved as-is)
 
 ### Skills Section
 3. Update Technical Skills:
