@@ -179,12 +179,26 @@ def _tailor_with_ai(resume: dict, job: Job) -> dict:
     jd_analysis = _analyze_jd(job)
     logger.info("JD Analysis complete: %s", jd_analysis.get("job_title", job.title))
 
+    # DEBUG — verify base resume is loaded correctly
+    base_resume_str = json.dumps(resume, indent=2)
+    print(f"Base resume length: {len(base_resume_str)} chars")
+    print(f"Base resume preview: {base_resume_str[:200]}")
+    assert len(base_resume_str) > 500, "Base resume is empty or too short!"
+    logger.info("Base resume loaded: %d chars", len(base_resume_str))
+
     # Step 2: Tailor resume using JD analysis
-    prompt = RESUME_TAILOR_PROMPT.format(
-        jd_analysis=json.dumps(jd_analysis, indent=2),
-        base_resume=json.dumps(resume, indent=2)[:2500]
+    # Prepend confirmation request so AI must read the resume before tailoring
+    confirmation_prefix = (
+        "BEFORE YOU WRITE ANYTHING, repeat back the first 3 bullet points "
+        "from the base resume exactly as written. This confirms you have read it. "
+        "Then proceed with tailoring and return the JSON.\n\n"
     )
-    raw = generate(prompt, max_tokens=3000)
+
+    prompt = confirmation_prefix + RESUME_TAILOR_PROMPT.format(
+        jd_analysis=json.dumps(jd_analysis, indent=2),
+        base_resume=base_resume_str[:3000]
+    )
+    raw = generate(prompt, max_tokens=3500)
     # Strip markdown fences
     raw = re.sub(r"^```json\s*|^```\s*|```$", "", raw, flags=re.MULTILINE).strip()
     # Extract just the JSON object if there's extra text around it
