@@ -1,3 +1,10 @@
+%-------------------------
+% Resume in Latex
+% Author : Jake Gutierrez
+% Based off of: https://github.com/sb2nov/resume
+% License : MIT
+%------------------------
+
 \documentclass[letterpaper,11pt]{article}
 \usepackage{latexsym}
 \usepackage[empty]{fullpage}
@@ -35,9 +42,14 @@
 
 \pdfgentounicode=1
 
+%-------------------------
+% Custom commands
 \newcommand{\resumeItem}[1]{
-  \item\small{{#1 \vspace{-2pt}}}
+  \item\small{
+    {#1 \vspace{-2pt}}
+  }
 }
+
 \newcommand{\resumeSubheading}[4]{
   \vspace{-2pt}\item
     \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
@@ -45,32 +57,41 @@
       \textit{\small#3} & \textit{\small #4} \\
     \end{tabular*}\vspace{-7pt}
 }
+
 \newcommand{\resumeProjectHeading}[2]{
     \item
     \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
       \small#1 & #2 \\
     \end{tabular*}\vspace{-7pt}
 }
+
 \newcommand{\resumeSubItem}[1]{\resumeItem{#1}\vspace{-4pt}}
+
 \renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+
 \newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
 \newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
 \newcommand{\resumeItemListStart}{\begin{itemize}}
 \newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+
+%-------------------------------------------
+%%%%%%  RESUME STARTS HERE  %%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 \begin{document}
 
 %----------HEADING----------
 \begin{center}
     \textbf{\Huge \scshape Kazim Raza} \\ \vspace{1pt}
-    \small 224-262-0563 $|$ \href{mailto:kazimrizvi1999@gmail.com}{\underline{kazimrizvi1999@gmail.com}} $|$
-    \href{https://linkedin.com/in/rizvi-kazim/}{\underline{linkedin.com/in/rizvi-kazim/}} $|$
-    \href{https://github.com/kazimrizvi1999}{\underline{github.com/kazimrizvi1999}}
+    \small 224-262-0563 $|$
+    \href{mailto:kazimrizvi1999@gmail.com}{\underline{kazimrizvi1999@gmail.com}} $|$
+    \href{https://linkedin.com/in/rizvi-kazim/}{\underline{linkedin.com/in/rizvi-kazim}} $|$
+    \href{https://github.com/kazimrizvi1999}{\underline{github.com/kazimrizvi1999}} $|$
+    \href{https://kazimrazadev.netlify.app}{\underline{kazimrazadev.netlify.app}}
 \end{center}
 
 %-----------SUMMARY-----------
 \section{Summary}
-\small{<<SUMMARY>>}
+<<SUMMARY>>
 
 %-----------EDUCATION-----------
 \section{Education}
@@ -79,8 +100,8 @@
       {Indiana Institute of Technology}{Fort Wayne, Indiana}
       {Master of Science in Information Systems}{Aug 2025 -- Dec 2026}
     \resumeSubheading
-      {NED University}{Karachi, PK}
-      {Bachelor's in Electrical Engineering}{Aug 2019 -- Aug 2023}
+      {NED University}{Karachi, Pakistan}
+      {Bachelor of Engineering in Electrical Engineering}{Aug 2019 -- Aug 2023}
   \resumeSubHeadingListEnd
 
 %-----------EXPERIENCE-----------
@@ -89,30 +110,37 @@
 
     \resumeSubheading
       {Frontend Engineer}{Dec 2023 -- Mar 2024}
-      {SwagKicks Technologies - Full Time}{Karachi, Pakistan}
+      {SwagKicks Technologies}{Karachi, Pakistan}
       \resumeItemListStart
         <<EXP_SWAGKICKS>>
       \resumeItemListEnd
 
     \resumeSubheading
       {Frontend Engineer}{Oct 2023 -- Dec 2023}
-      {Shispare - Full Time}{Karachi, Pakistan}
+      {Shispare}{Karachi, Pakistan}
       \resumeItemListStart
         <<EXP_SHISPARE>>
       \resumeItemListEnd
 
     \resumeSubheading
       {Backend Developer}{Sep 2022 -- Nov 2022}
-      {BenchMatrix - Internship}{Karachi, Pakistan}
+      {BenchMatrix}{Karachi, Pakistan}
       \resumeItemListStart
         <<EXP_BENCHMATRIX>>
       \resumeItemListEnd
 
     \resumeSubheading
       {Frontend Engineer}{Apr 2022 -- Jul 2022}
-      {Catalyst IT Solutions - Part Time}{Karachi, Pakistan}
+      {Catalyst IT Solutions}{Karachi, Pakistan}
       \resumeItemListStart
         <<EXP_CATALYST>>
+      \resumeItemListEnd
+
+    \resumeSubheading
+      {Python Developer Intern}{Jan 2021 -- Mar 2021}
+      {National Center for Big Data and Cloud Computing}{Karachi, Pakistan}
+      \resumeItemListStart
+        <<EXP_NCBC>>
       \resumeItemListEnd
 
   \resumeSubHeadingListEnd
@@ -122,9 +150,9 @@
   \resumeSubHeadingListStart
 
     \resumeProjectHeading
-      {\textbf{Insurance CRM System} $|$ \emph{React JS, Node JS, MongoDB}}{}
+      {\textbf{Automated Job Application Pipeline} $|$ \emph{Python, Groq API, Gemini API, Claude API, LangChain}}{}
       \resumeItemListStart
-        <<PROJECT_INSURANCE>>
+        <<PROJECT_JOB_PIPELINE>>
       \resumeItemListEnd
 
     \resumeProjectHeading
@@ -134,9 +162,15 @@
       \resumeItemListEnd
 
     \resumeProjectHeading
-      {\textbf{Inventory Management System} $|$ \emph{ASP.NET MVC, C\#, SQL Server, Entity Framework}}{}
+      {\textbf{Insurance CRM System} $|$ \emph{ReactJS, NodeJS, MongoDB}}{}
       \resumeItemListStart
-        <<PROJECT_INVENTORY>>
+        <<PROJECT_INSURANCE>>
+      \resumeItemListEnd
+
+    \resumeProjectHeading
+      {\textbf{Ripply Bulk Messaging App} $|$ \emph{Python, Flask, Twilio API, Multi-threading, Heroku}}{}
+      \resumeItemListStart
+        <<PROJECT_RIPPLY>>
       \resumeItemListEnd
 
   \resumeSubHeadingListEnd
@@ -147,36 +181,37 @@
     \small{\item{
      \textbf{Languages}{: <<SKILLS_LANGUAGES>>} \\
      \textbf{Frameworks \& Libraries}{: <<SKILLS_FRAMEWORKS>>} \\
-     \textbf{Machine Learning}{: <<SKILLS_ML>>} \\
-     \textbf{Concepts}{: <<SKILLS_CONCEPTS>>} \\
-     \textbf{Developer Tools}{: <<SKILLS_TOOLS>>}
+     \textbf{AI \& ML}{: <<SKILLS_ML>>} \\
+     \textbf{Databases}{: <<SKILLS_DATABASES>>} \\
+     \textbf{Developer Tools}{: <<SKILLS_TOOLS>>} \\
+     \textbf{Concepts}{: <<SKILLS_CONCEPTS>>}
     }}
  \end{itemize}
 
-%-----------COMPETITIONS-----------
-\section{Competitions}
+%-----------ACHIEVEMENTS-----------
+\section{Competitions \& Achievements}
   \resumeSubHeadingListStart
+
     \resumeProjectHeading
-      {\textbf{SWAGKICKS HACKATHON} $|$ \emph{1st Place}}{July 2023}
+      {\textbf{Harvard Project for Asian \& International Relations (HPAIR)} $|$ \emph{Delegate $\times$2}}{Feb 2021 \& Feb 2025}
       \resumeItemListStart
-        \resumeItem{Developed a customized web scraping tool for data extraction addressing the specified problem statements}
-        \resumeItem{Technologies utilized: Tkinter, Beautiful Soup, Python}
-        \resumeItem{Received Prize of PKR 50,000}
+        \resumeItem{Selected twice from a global applicant pool of 10,000+; attended HPAIR 2025 in person at Harvard University, engaging on economic, tech, and geopolitical issues across the Asia-Pacific region.}
+        \resumeItem{Networked with professionals from government, academia, and industry including keynote speakers and thought leaders.}
       \resumeItemListEnd
+
     \resumeProjectHeading
-      {\textbf{SASTATICKET HACKATHON} $|$ \emph{Runner Up}}{May 2023}
+      {\textbf{SwagKicks Hackathon} $|$ \emph{1st Place -- PKR 50,000}}{July 2023}
       \resumeItemListStart
-        \resumeItem{Award-winning tech startup idea for the Pakistani intra-city bus travel market}
-        \resumeItem{Developed a Minimum Viable Product (MVP) for comprehensive bus travel}
-        \resumeItem{Received Prize of PKR 50,000}
+        \resumeItem{Built a web scraping tool for structured data extraction using Python, BeautifulSoup, and Tkinter; won 1st place out of all competing teams.}
       \resumeItemListEnd
+
     \resumeProjectHeading
-      {\textbf{HARVARD PROJECT FOR ASIAN INTERNATIONAL RELATION} $|$ \emph{Delegate}}{Feb 2021}
+      {\textbf{SastaTicket Hackathon} $|$ \emph{Runner Up -- PKR 50,000}}{May 2023}
       \resumeItemListStart
-        \resumeItem{Selected as a delegate for the HPAIR conference 2021 from a pool of 10,000+ applicants}
-        \resumeItem{Engaged in discussions on critical economic, political, and social issues in the Asia-Pacific region}
-        \resumeItem{Networked with professionals from government, business, and professors, including notable speakers and thought leaders}
+        \resumeItem{Developed an MVP for an intra-city bus travel platform targeting the Pakistani market; awarded runner-up prize.}
       \resumeItemListEnd
+
   \resumeSubHeadingListEnd
 
+%-------------------------------------------
 \end{document}

@@ -30,49 +30,143 @@ def _load_master_resume() -> dict:
         return json.load(f)
 
 
-# ── Groq prompt ───────────────────────────────────────────────────────────────
+# ── Prompts ───────────────────────────────────────────────────────────────────
 
-def _tailor_with_ai(resume: dict, job: Job) -> dict:
-    prompt = f"""You are an expert ATS resume optimizer. Tailor this resume to maximize ATS match score for the job below.
+JD_ANALYSIS_PROMPT = """
+You are an expert ATS keyword extraction specialist.
 
-JOB TITLE: {job.title}
-COMPANY: {job.company}
-JOB DESCRIPTION:
-{job.description[:2000]}
+Analyze the job description below and extract the following in JSON format only.
+No preamble, no explanation, no markdown backticks. Raw JSON only.
 
-CANDIDATE RESUME:
-{json.dumps(resume, indent=2)[:2500]}
-
-RULES:
-- Mirror EXACT keywords and phrases from the job description
-- Use the job title "{job.title}" or close variant in the summary
-- Every bullet starts with a strong action verb
-- Keep ALL experience entries — never remove any
-- Rewrite bullets using STAR format with measurable results where possible
-- Never fabricate — only rephrase existing facts using JD language
-- Write plain text in the JSON values — do NOT add any LaTeX commands or backslashes
-- The system will handle LaTeX escaping automatically after parsing
-
-Return ONLY this JSON (no markdown, no code fences):
 {{
-  "summary": "3 sentences: job title match + top JD keywords + OPT status mention",
+  "job_title": "exact title as written in the JD",
+  "seniority_level": "intern/junior/mid/senior",
+  "top_keywords": ["exact phrases from JD, max 10"],
+  "required_skills": ["exact skill strings, not paraphrased"],
+  "preferred_skills": ["bonus/nice-to-have skills"],
+  "action_verbs": ["verbs used repeatedly in JD"],
+  "domain_keywords": ["industry, methodologies, tools"],
+  "soft_skills": ["collaboration, communication, etc."],
+  "visa_sponsorship": true
+}}
+
+Job Description:
+{job_description}
+"""
+
+RESUME_TAILOR_PROMPT = """
+You are a senior technical recruiter and ATS optimization expert with 15 years of experience.
+
+Your job is to tailor the candidate's resume content to maximize ATS score for the target role.
+
+## STRICT RULES:
+
+### Summary
+1. Rewrite summary in exactly 2-3 sentences.
+   - Use the EXACT job title from the JD in sentence 1.
+   - Include the top 3-5 keywords from the JD naturally.
+   - End with: "Eligible for OPT — immediately available, no sponsorship cost."
+
+### Bullet Points
+2. Rewrite experience and project bullets using EXACT keyword strings from the JD.
+   - Do NOT paraphrase JD language — mirror it precisely.
+   - Every bullet must start with a strong action verb.
+   - Prioritize bullets that match required skills first.
+   - Keep all facts, metrics, and project names truthful.
+   - Do NOT add fake metrics or skills the candidate doesn't have.
+
+### Skills Section
+3. Update Technical Skills:
+   - Add every required and preferred skill the candidate ACTUALLY has, using exact JD phrasing.
+   - Move JD-matched skills to the TOP of each category.
+   - Do NOT add skills the candidate doesn't have.
+
+### Projects
+4. Reorder projects so the most relevant to the JD appears first.
+   - Reframe project bullets using JD language where honest.
+
+### Formatting
+5. Write plain text only in JSON values.
+   - Do NOT add any LaTeX commands or backslashes.
+   - The system handles LaTeX escaping automatically.
+
+## JD ANALYSIS:
+{jd_analysis}
+
+## CANDIDATE BASE RESUME:
+{base_resume}
+
+Return ONLY this JSON (no markdown, no code fences, no explanation):
+{{
+  "summary": "2-3 sentences with exact JD title + keywords + OPT line",
   "skills_languages": "Python, JavaScript, Java, C#, SQL, HTML/CSS, TypeScript",
-  "skills_frameworks": "ReactJS, Angular, Node.js, Spring Boot, Flask, Express.js, Tailwind CSS",
-  "skills_ml": "TensorFlow, PyTorch, API Integration, Multi-threading",
-  "skills_concepts": "RESTful APIs, Microservices, System Design, Data Structures, Agile",
-  "skills_tools": "Git, VS Code, Postman, MongoDB Compass, Docker, Jupyter Notebook",
-  "exp_swagkicks": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "exp_shispare": ["bullet 1", "bullet 2", "bullet 3"],
+  "skills_frameworks": "ReactJS, Angular, Node.js, Spring Boot, Flask, Express.js, LangChain, FastAPI",
+  "skills_ml": "LangChain, LLM APIs (Groq, Gemini, Claude, OpenAI), RAG Pipelines, TensorFlow, scikit-learn, Prompt Engineering",
+  "skills_databases": "MongoDB, SQL Server, PostgreSQL",
+  "skills_concepts": "RESTful APIs, Microservices, Agentic AI Systems, Role-Based Access Control, Agile, System Design",
+  "skills_tools": "Git, Docker, Postman, VS Code, Jupyter Notebook, Netlify, Heroku",
+  "exp_swagkicks": ["bullet 1", "bullet 2", "bullet 3", "bullet 4", "bullet 5"],
+  "exp_shispare": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
   "exp_benchmatrix": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "exp_catalyst": ["bullet 1", "bullet 2", "bullet 3"],
-  "project_insurance": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
+  "exp_catalyst": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
+  "exp_ncbc": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
+  "project_job_pipeline": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
   "project_alkausar": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "project_inventory": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
+  "project_insurance": ["bullet 1", "bullet 2", "bullet 3"],
+  "project_ripply": ["bullet 1", "bullet 2", "bullet 3"],
   "keywords_used": ["keyword1", "keyword2"],
   "ats_score_estimate": 85
-}}"""
+}}
+"""
 
-    raw = generate(prompt, max_tokens=2500)
+ATS_SCORE_PROMPT = """
+You are an ATS scoring engine.
+
+Compare the tailored resume against the job description and score it.
+Return JSON only. No explanation. No markdown.
+
+{{
+  "ats_score": 0-100,
+  "matched_keywords": ["keywords found in both resume and JD"],
+  "missing_keywords": ["important JD keywords not in resume"],
+  "title_match": true,
+  "improvements": ["up to 3 specific suggestions"]
+}}
+
+Job Description:
+{job_description}
+
+Tailored Resume (plain text):
+{resume_plain_text}
+"""
+
+
+def _analyze_jd(job: Job) -> dict:
+    """Step 1: Extract keywords and structure from the JD."""
+    prompt = JD_ANALYSIS_PROMPT.format(job_description=job.description[:2500])
+    raw = generate(prompt, max_tokens=800)
+    raw = re.sub(r"^```json\s*|^```\s*|```$", "", raw, flags=re.MULTILINE).strip()
+    match = re.search(r'\{.*\}', raw, re.DOTALL)
+    if match:
+        raw = match.group(0)
+    try:
+        return json.loads(raw)
+    except Exception:
+        logger.warning("JD analysis JSON parse failed — using raw text")
+        return {"raw": raw}
+
+
+def _tailor_with_ai(resume: dict, job: Job) -> dict:
+    # Step 1: Analyze JD
+    jd_analysis = _analyze_jd(job)
+    logger.info("JD Analysis complete: %s", jd_analysis.get("job_title", job.title))
+
+    # Step 2: Tailor resume using JD analysis
+    prompt = RESUME_TAILOR_PROMPT.format(
+        jd_analysis=json.dumps(jd_analysis, indent=2),
+        base_resume=json.dumps(resume, indent=2)[:2500]
+    )
+    raw = generate(prompt, max_tokens=3000)
     # Strip markdown fences
     raw = re.sub(r"^```json\s*|^```\s*|```$", "", raw, flags=re.MULTILINE).strip()
     # Extract just the JSON object if there's extra text around it
@@ -120,19 +214,22 @@ def _fill_template(tailored: dict) -> str:
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
 
     replacements = {
-        "<<SUMMARY>>": _escape_latex(tailored.get("summary", "")),
-        "<<SKILLS_LANGUAGES>>": _escape_latex(tailored.get("skills_languages", "")),
-        "<<SKILLS_FRAMEWORKS>>": _escape_latex(tailored.get("skills_frameworks", "")),
-        "<<SKILLS_ML>>": _escape_latex(tailored.get("skills_ml", "")),
-        "<<SKILLS_CONCEPTS>>": _escape_latex(tailored.get("skills_concepts", "")),
-        "<<SKILLS_TOOLS>>": _escape_latex(tailored.get("skills_tools", "")),
-        "<<EXP_SWAGKICKS>>": _bullets_to_latex(tailored.get("exp_swagkicks", [])),
-        "<<EXP_SHISPARE>>": _bullets_to_latex(tailored.get("exp_shispare", [])),
-        "<<EXP_BENCHMATRIX>>": _bullets_to_latex(tailored.get("exp_benchmatrix", [])),
-        "<<EXP_CATALYST>>": _bullets_to_latex(tailored.get("exp_catalyst", [])),
-        "<<PROJECT_INSURANCE>>": _bullets_to_latex(tailored.get("project_insurance", [])),
-        "<<PROJECT_ALKAUSAR>>": _bullets_to_latex(tailored.get("project_alkausar", [])),
-        "<<PROJECT_INVENTORY>>": _bullets_to_latex(tailored.get("project_inventory", [])),
+        "<<SUMMARY>>":             _escape_latex(tailored.get("summary", "")),
+        "<<SKILLS_LANGUAGES>>":    _escape_latex(tailored.get("skills_languages", "")),
+        "<<SKILLS_FRAMEWORKS>>":   _escape_latex(tailored.get("skills_frameworks", "")),
+        "<<SKILLS_ML>>":           _escape_latex(tailored.get("skills_ml", "")),
+        "<<SKILLS_DATABASES>>":    _escape_latex(tailored.get("skills_databases", "")),
+        "<<SKILLS_CONCEPTS>>":     _escape_latex(tailored.get("skills_concepts", "")),
+        "<<SKILLS_TOOLS>>":        _escape_latex(tailored.get("skills_tools", "")),
+        "<<EXP_SWAGKICKS>>":       _bullets_to_latex(tailored.get("exp_swagkicks", [])),
+        "<<EXP_SHISPARE>>":        _bullets_to_latex(tailored.get("exp_shispare", [])),
+        "<<EXP_BENCHMATRIX>>":     _bullets_to_latex(tailored.get("exp_benchmatrix", [])),
+        "<<EXP_CATALYST>>":        _bullets_to_latex(tailored.get("exp_catalyst", [])),
+        "<<EXP_NCBC>>":            _bullets_to_latex(tailored.get("exp_ncbc", [])),
+        "<<PROJECT_JOB_PIPELINE>>":_bullets_to_latex(tailored.get("project_job_pipeline", [])),
+        "<<PROJECT_ALKAUSAR>>":    _bullets_to_latex(tailored.get("project_alkausar", [])),
+        "<<PROJECT_INSURANCE>>":   _bullets_to_latex(tailored.get("project_insurance", [])),
+        "<<PROJECT_RIPPLY>>":      _bullets_to_latex(tailored.get("project_ripply", [])),
     }
 
     for placeholder, value in replacements.items():
