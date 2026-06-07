@@ -90,6 +90,14 @@ Your job is to tailor the candidate's resume content to maximize ATS score for t
    - Do NOT add any LaTeX commands or backslashes.
    - The system handles LaTeX escaping automatically.
 
+## CRITICAL OUTPUT RULES:
+- You MUST include every bullet point for EVERY job and EVERY project — no exceptions.
+- Do NOT skip any experience entry. Do NOT skip any project.
+- Every exp_ and project_ key in the JSON must have ALL its bullets filled out.
+- If running low on tokens, shorten bullets but NEVER omit them.
+- Output must be complete valid JSON with ALL fields populated.
+- Never truncate. Never leave a field as an empty list [].
+
 ## JD ANALYSIS:
 {jd_analysis}
 
