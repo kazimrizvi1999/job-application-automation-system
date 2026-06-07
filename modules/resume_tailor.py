@@ -179,12 +179,15 @@ def _tailor_with_ai(resume: dict, job: Job) -> dict:
     jd_analysis = _analyze_jd(job)
     logger.info("JD Analysis complete: %s", jd_analysis.get("job_title", job.title))
 
-    # DEBUG — verify base resume is loaded correctly
-    base_resume_str = json.dumps(resume, indent=2)
-    print(f"Base resume length: {len(base_resume_str)} chars")
-    print(f"Base resume preview: {base_resume_str[:200]}")
-    assert len(base_resume_str) > 500, "Base resume is empty or too short!"
-    logger.info("Base resume loaded: %d chars", len(base_resume_str))
+    # ✅ FIX — read raw LaTeX file directly, NOT json.dumps(resume)
+    base_resume_latex = TEMPLATE_PATH.read_text(encoding="utf-8")
+
+    # DEBUG — verify it's the real LaTeX file
+    print(f"Base resume length: {len(base_resume_latex)} chars")
+    print(f"Base resume preview: {base_resume_latex[:100]}")
+    assert len(base_resume_latex) > 1000, "Base resume LaTeX is empty or too short!"
+    assert "resumeItem" in base_resume_latex, "Base resume has no bullets — wrong file?"
+    logger.info("Base resume LaTeX loaded: %d chars", len(base_resume_latex))
 
     # Step 2: Tailor resume using JD analysis
     # Prepend confirmation request so AI must read the resume before tailoring
@@ -196,7 +199,7 @@ def _tailor_with_ai(resume: dict, job: Job) -> dict:
 
     prompt = confirmation_prefix + RESUME_TAILOR_PROMPT.format(
         jd_analysis=json.dumps(jd_analysis, indent=2),
-        base_resume=base_resume_str[:3000]
+        base_resume=base_resume_latex
     )
     raw = generate(prompt, max_tokens=3500)
     # Strip markdown fences
