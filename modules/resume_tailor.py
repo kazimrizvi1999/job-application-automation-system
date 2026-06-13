@@ -16,13 +16,54 @@ from docx.shared import Pt, RGBColor, Inches
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 import config
-from modules.ai_client import generate
+from modules.ai_client import generate, generate_with_system, generate_gemini
 from database.db import get_session
 from database.models import Job, ApplicationLog
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_PATH = Path(__file__).parent.parent / "resume_template.tex"
+
+# Real, factual bullets — AI must rewrite ONLY these, never fabricate new ones
+BASE_BULLETS = {
+    "exp_swagkicks": [
+        "Implemented pixel-perfect Figma designs using ReactJS with functional components and hooks, reducing design-to-code turnaround time significantly.",
+        "Integrated eBay APIs with asynchronous functions to enable multi-platform product listing, streamlining seller workflows across marketplaces.",
+        "Optimized performance via dynamic rendering and lazy loading; managed global state using React Context and Tailwind CSS across complex component trees.",
+    ],
+    "exp_shispare": [
+        "Designed and developed a CRM system for financial management using Angular and TypeScript, improving client data visibility for financial advisors.",
+        "Leveraged RxJS for reactive state management and Angular Reactive Forms for complex validation logic, reducing UI lag on data-heavy views.",
+        "Built reusable Angular components and services, reducing development time and promoting a modular, maintainable codebase.",
+    ],
+    "exp_benchmatrix": [
+        "Developed RESTful backend services using Java Spring Boot with Spring Data JPA and Spring Web MVC, supporting core CRUD operations and client-server communication.",
+        "Gained hands-on experience with microservice architecture patterns and backend deployment workflows in a production internship environment.",
+    ],
+    "exp_catalyst": [
+        "Revamped an insurance CRM frontend using Angular and Angular Material with custom theming, modular architecture, and Reactive Forms for dynamic state management.",
+        "Improved UX consistency with dialog components and tooltips, reducing agent error rates and modernizing the interface.",
+    ],
+    "exp_ncbc": [
+        "Built a multi-camera traffic monitoring system using computer vision models for real-time vehicle and license plate detection; streamed data to MongoDB for downstream analysis.",
+        "Cleaned and extracted features from thousands of images using Pandas and NumPy; solution designed for deployment at Aga Khan Hospital, Pakistan.",
+    ],
+    "project_job_pipeline": [
+        "Built an end-to-end system that scrapes job listings, scores OPT eligibility, and generates tailored resumes and cover letters using LLM APIs (Groq, Gemini, Claude) at zero daily cost.",
+        "Designed a keyword extraction and ATS scoring engine that mirrors exact JD language into resumes via agentic workflows across multiple LLM providers.",
+        "Implemented automated deployment and scheduling workflows using Git and Heroku, applying CI/CD principles to maintain a continuously updated, production-grade pipeline.",
+    ],
+    "project_alkausar": [
+        "Led full-stack development of a platform serving 1,600+ users across four role types with role-based access control, RESTful APIs, and MongoDB data storage.",
+        "Built reusable React components and Node.js API layer, reducing manual data handling errors and accelerating feature development.",
+    ],
+    "project_insurance": [
+        "Built a multi-role CRM (Admin, Agent, Overwrite Agent, Split Agent) with dynamic policy management, automated commission payouts, and shared commission logic between agents.",
+    ],
+    "project_ripply": [
+        "Integrated Twilio SMS API with Python Flask and multi-threading to handle thousands of daily bulk messages; deployed as a scalable microservice on Heroku.",
+    ],
+}
 
 
 def _load_master_resume() -> dict:
@@ -31,6 +72,44 @@ def _load_master_resume() -> dict:
 
 
 # ── Prompts ───────────────────────────────────────────────────────────────────
+
+RESUME_TAILOR_SYSTEM_PROMPT = """
+You are a resume tailoring assistant. You have one absolute constraint: you never fabricate.
+
+NON-NEGOTIABLE RULES — violating any rule disqualifies the output:
+
+RULE 1 — TECHNOLOGIES ONLY FROM ORIGINAL BULLET:
+Each bullet may only reference tools, frameworks, languages, and libraries that are
+explicitly named in the original bullet for that specific role.
+Do NOT add any technology not already present in the original bullet — even if the JD asks for it.
+Example: original says "Flask" → you may not change it to "FastAPI". That is fabrication.
+
+RULE 2 — NO FABRICATION:
+Every tailored bullet must be directly traceable to its source in base_bullets.
+If a JD keyword has no honest, equivalent connection to what the original bullet describes, leave the bullet unchanged.
+A shorter honest resume beats a longer fabricated one.
+
+RULE 3 — NO APPENDING:
+Never add "for [company]", "for [role]", "using [job title] technologies", or any phrase that
+tacks company/role context onto the end of a bullet. This is fabrication.
+
+RULE 4 — REFRAME HONESTLY:
+You may rephrase using JD vocabulary ONLY where meaning is genuinely equivalent.
+ALLOWED: original says "third-party APIs" and JD says "external integrations" → swap OK.
+FORBIDDEN: original says "Twilio SMS" → you may not describe it as a "data pipeline".
+
+RULE 5 — BULLET COUNT:
+Output EXACTLY the same number of bullets as in base_bullets for each key — no more, no fewer.
+Never add new bullets. Never omit bullets.
+
+RULE 6 — SUMMARY:
+Exactly 3 sentences. Third sentence must be: "Eligible for OPT — immediately available, no sponsorship cost."
+Never mention the hiring company name anywhere in the summary.
+
+RULE 7 — OUTPUT FORMAT:
+Return complete, valid JSON only. No markdown fences. No truncation. No ellipsis.
+Every field in the schema must be present and populated.
+"""
 
 JD_ANALYSIS_PROMPT = """
 You are an expert ATS keyword extraction specialist.
@@ -54,84 +133,59 @@ Job Description:
 {job_description}
 """
 
-RESUME_TAILOR_PROMPT = """
-You are a senior technical recruiter and ATS optimization expert with 15 years of experience.
+RESUME_TAILOR_USER_PROMPT = """
+Tailor the resume bullets below for the target job. Follow all system rules exactly.
 
-Your job is to tailor the candidate's resume content to maximize ATS score for the target role.
-
-## STRICT RULES:
-
-### Summary
-1. Rewrite summary in exactly 2-3 sentences.
-   - Use the EXACT job title from the JD in sentence 1.
-   - Include the top 3-5 keywords from the JD naturally.
-   - End with: "Eligible for OPT — immediately available, no sponsorship cost."
-
-### Bullet Points
-2. Rewrite experience and project bullets using the following rules:
-   - Start with the ORIGINAL bullet from the base resume as your foundation.
-   - Keep all original facts, technologies, and metrics intact.
-   - Only REPLACE or ADD words where a JD keyword naturally fits the same meaning.
-   - NEVER change what a project or role actually did.
-   - NEVER swap technologies (e.g. do not replace Flask with ReactJS).
-   - If a JD keyword does not honestly fit a bullet, do NOT force it in.
-   - A bullet with no JD keyword match is better than a fabricated one.
-   - Every bullet must start with a strong action verb.
-
-   Example:
-   ORIGINAL: "Integrated Twilio SMS API with Python Flask for bulk messaging"
-   JD keyword: "data pipelines"
-   WRONG:  "Developed a data pipeline using ReactJS and Node.js"
-   CORRECT: "Integrated Twilio SMS API with Python Flask for bulk messaging outreach"
-            (no JD keyword forced — original preserved as-is)
-
-### Skills Section
-3. Update Technical Skills:
-   - Add every required and preferred skill the candidate ACTUALLY has, using exact JD phrasing.
-   - Move JD-matched skills to the TOP of each category.
-   - Do NOT add skills the candidate doesn't have.
-
-### Projects
-4. Reorder projects so the most relevant to the JD appears first.
-   - Reframe project bullets using JD language where honest.
-
-### Formatting
-5. Write plain text only in JSON values.
-   - Do NOT add any LaTeX commands or backslashes.
-   - The system handles LaTeX escaping automatically.
-
-## CRITICAL OUTPUT RULES:
-- You MUST include every bullet point for EVERY job and EVERY project — no exceptions.
-- Do NOT skip any experience entry. Do NOT skip any project.
-- Every exp_ and project_ key in the JSON must have ALL its bullets filled out.
-- If running low on tokens, shorten bullets but NEVER omit them.
-- Output must be complete valid JSON with ALL fields populated.
-- Never truncate. Never leave a field as an empty list [].
+## ROLE-SPECIFIC INSTRUCTIONS:
+{role_instructions}
 
 ## JD ANALYSIS:
 {jd_analysis}
 
-## CANDIDATE BASE RESUME:
-{base_resume}
+## BASE BULLETS (your ONLY source — rewrite these, never invent):
+{base_bullets}
+
+## ALLOWED TITLE MAPPINGS:
+- "Frontend Engineer" → "Software Engineer" (if role touched APIs or full-stack)
+- "Backend Developer" → "Software Engineer" (always safe)
+- "Python Developer Intern" → "ML Engineer Intern" (ONLY for ML/AI/Data roles)
+- Keep original if no mapping fits.
+
+## SKILLS INSTRUCTIONS:
+- Add every required/preferred skill the candidate ACTUALLY has, using exact JD phrasing.
+- Move JD-matched skills to TOP of each category.
+- Do NOT add skills the candidate doesn't have.
+
+## PAGE LIMIT:
+- Max 3 bullets per experience entry. Max 2 bullets per project.
+- Every bullet must be 1–2 printed lines at 11pt. Never wrap to 3 lines.
 
 Return ONLY this JSON (no markdown, no code fences, no explanation):
 {{
-  "summary": "2-3 sentences with exact JD title + keywords + OPT line",
-  "skills_languages": "Python, JavaScript, Java, C#, SQL, HTML/CSS, TypeScript",
-  "skills_frameworks": "ReactJS, Angular, Node.js, Spring Boot, Flask, Express.js, LangChain, FastAPI",
-  "skills_ml": "LangChain, LLM APIs (Groq, Gemini, Claude, OpenAI), RAG Pipelines, TensorFlow, scikit-learn, Prompt Engineering",
+  "summary": "Sentence 1. Sentence 2. Eligible for OPT — immediately available, no sponsorship cost.",
+  "exp_titles": {{
+    "swagkicks": "Frontend Engineer",
+    "shispare": "Frontend Engineer",
+    "benchmatrix": "Backend Developer",
+    "catalyst": "Frontend Engineer",
+    "ncbc": "Python Developer Intern"
+  }},
+  "skills_languages": "Python, JavaScript, TypeScript, Java, SQL, HTML/CSS, C#",
+  "skills_frameworks": "React, Angular, Next.js, Node.js, Spring Boot, Flask, FastAPI, Express.js",
+  "skills_ml": "LangChain, LLM APIs (Groq, Gemini, Claude, OpenAI), RAG Pipelines, TensorFlow, PyTorch, scikit-learn, Prompt Engineering, Generative AI",
   "skills_databases": "MongoDB, SQL Server, PostgreSQL",
-  "skills_concepts": "RESTful APIs, Microservices, Agentic AI Systems, Role-Based Access Control, Agile, System Design",
-  "skills_tools": "Git, Docker, Postman, VS Code, Jupyter Notebook, Netlify, Heroku",
-  "exp_swagkicks": ["bullet 1", "bullet 2", "bullet 3", "bullet 4", "bullet 5"],
-  "exp_shispare": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "exp_benchmatrix": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "exp_catalyst": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "exp_ncbc": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "project_job_pipeline": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "project_alkausar": ["bullet 1", "bullet 2", "bullet 3", "bullet 4"],
-  "project_insurance": ["bullet 1", "bullet 2", "bullet 3"],
-  "project_ripply": ["bullet 1", "bullet 2", "bullet 3"],
+  "skills_devops": "Docker, Git, CI/CD, Heroku, Netlify, AWS (familiar)",
+  "skills_concepts": "RESTful APIs, Microservices, Agentic AI Systems, Role-Based Access Control, CI/CD, Kubernetes (familiar), Agile/SCRUM, System Design",
+  "skills_tools": "Postman, VS Code, Jupyter Notebook",
+  "exp_swagkicks": ["rewrite of bullet 1", "rewrite of bullet 2", "rewrite of bullet 3"],
+  "exp_shispare": ["rewrite of bullet 1", "rewrite of bullet 2", "rewrite of bullet 3"],
+  "exp_benchmatrix": ["rewrite of bullet 1", "rewrite of bullet 2"],
+  "exp_catalyst": ["rewrite of bullet 1", "rewrite of bullet 2"],
+  "exp_ncbc": ["rewrite of bullet 1", "rewrite of bullet 2"],
+  "project_job_pipeline": ["rewrite of bullet 1", "rewrite of bullet 2", "rewrite of bullet 3"],
+  "project_alkausar": ["rewrite of bullet 1", "rewrite of bullet 2"],
+  "project_insurance": ["rewrite of bullet 1"],
+  "project_ripply": ["rewrite of bullet 1"],
   "keywords_used": ["keyword1", "keyword2"],
   "ats_score_estimate": 85
 }}
@@ -157,6 +211,66 @@ Job Description:
 Tailored Resume (plain text):
 {resume_plain_text}
 """
+
+
+ML_AI_ROLE_KEYWORDS = {
+    "machine learning", "ml engineer", "ai engineer", "deep learning",
+    "llm", "large language model", "generative ai", "gen ai", "nlp",
+    "computer vision", "data scientist", "ml ops", "mlops",
+    "model training", "model deployment", "neural network",
+}
+
+ML_AI_ROLE_INSTRUCTIONS = """
+This is an ML/AI Engineer role. Apply ALL of the following additional rules:
+
+### Experience Order
+- In the JSON output, treat exp_ncbc as the PRIMARY experience entry — it must appear first
+  in narrative importance. (Section order in the template is controlled separately.)
+
+### Summary
+- Sentence 1 MUST include both "Generative AI" and "LLM" somewhere naturally.
+- Frame the candidate as an AI/ML builder, not a generalist web developer.
+
+### Job Pipeline Project (project_job_pipeline)
+- Bullet 1: emphasize LLM integration and prompt engineering (already factual — just surface these terms).
+- Bullet 2: emphasize API orchestration across multiple LLM providers.
+- Bullet 3: use the phrase "agentic workflow" or "agentic pipeline" if it fits naturally.
+- Bullet 4: keep as-is (public documentation/audience growth).
+- You MAY reframe any bullet to surface "model deployment" language if the original bullet
+  references deployment (e.g. Heroku, API endpoints) — only if honest.
+
+### Skills
+- Add "PyTorch" to skills_ml ONLY if the JD mentions it as required or preferred.
+  (Candidate has exposure; do not add if JD does not ask for it.)
+- Add "Vector Databases" or "Embeddings" to skills_ml or skills_databases if the JD
+  references vector search, semantic search, embeddings, Pinecone, Chroma, Weaviate, or FAISS.
+  (Candidate used LangChain RAG which involves embeddings — this is factual.)
+- Add "Generative AI" to skills_ml regardless of JD — it belongs there for this role type.
+"""
+
+GENERIC_ROLE_INSTRUCTIONS = """
+This is a general software engineering role. Apply standard tailoring rules only.
+No special section reordering. Do not force ML/AI framing where it does not fit naturally.
+"""
+
+
+BACKEND_ROLE_KEYWORDS = {
+    "backend engineer", "backend developer", "server-side", "api engineer",
+    "platform engineer", "infrastructure engineer",
+}
+
+
+def _detect_role_type(jd_analysis: dict, job_title: str) -> str:
+    title = job_title.lower()
+    jd_title = jd_analysis.get("job_title", "").lower()
+    keywords = jd_analysis.get("top_keywords", []) + jd_analysis.get("domain_keywords", [])
+    keyword_text = " ".join(str(k).lower() for k in keywords)
+    combined = f"{title} {jd_title} {keyword_text}"
+    if any(kw in combined for kw in ML_AI_ROLE_KEYWORDS):
+        return "ml_ai"
+    if any(kw in combined for kw in BACKEND_ROLE_KEYWORDS):
+        return "backend"
+    return "default"
 
 
 def _analyze_jd(job: Job) -> dict:
@@ -189,19 +303,18 @@ def _tailor_with_ai(resume: dict, job: Job) -> dict:
     assert "resumeItem" in base_resume_latex, "Base resume has no bullets — wrong file?"
     logger.info("Base resume LaTeX loaded: %d chars", len(base_resume_latex))
 
-    # Step 2: Tailor resume using JD analysis
-    # Prepend confirmation request so AI must read the resume before tailoring
-    confirmation_prefix = (
-        "BEFORE YOU WRITE ANYTHING, repeat back the first 3 bullet points "
-        "from the base resume exactly as written. This confirms you have read it. "
-        "Then proceed with tailoring and return the JSON.\n\n"
-    )
+    # Step 2: Detect role type and select instructions
+    role_type = _detect_role_type(jd_analysis, job.title)
+    role_instructions = ML_AI_ROLE_INSTRUCTIONS if role_type == "ml_ai" else GENERIC_ROLE_INSTRUCTIONS
+    logger.info("Role type detected: %s", role_type)
 
-    prompt = confirmation_prefix + RESUME_TAILOR_PROMPT.format(
+    # Step 3: Tailor resume using JD analysis + grounded base bullets
+    user_prompt = RESUME_TAILOR_USER_PROMPT.format(
         jd_analysis=json.dumps(jd_analysis, indent=2),
-        base_resume=base_resume_latex
+        base_bullets=json.dumps(BASE_BULLETS, indent=2),
+        role_instructions=role_instructions,
     )
-    raw = generate(prompt, max_tokens=3500)
+    raw = generate_with_system(RESUME_TAILOR_SYSTEM_PROMPT, user_prompt, max_tokens=3500)
     # Strip markdown fences
     raw = re.sub(r"^```json\s*|^```\s*|```$", "", raw, flags=re.MULTILINE).strip()
     # Extract just the JSON object if there's extra text around it
@@ -211,7 +324,7 @@ def _tailor_with_ai(resume: dict, job: Job) -> dict:
     # Fix invalid escape sequences that AIs sometimes produce (e.g. \e, \s, \r inside strings)
     raw = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', raw)
     try:
-        return json.loads(raw)
+        return json.loads(raw), role_type
     except json.JSONDecodeError as e:
         logger.error("JSON parse failed: %s\nRaw output:\n%s", e, raw[:500])
         raise ValueError(f"AI returned invalid JSON: {e}") from e
@@ -245,7 +358,46 @@ def _bullets_to_latex(bullets: list[str]) -> str:
     )
 
 
-def _fill_template(tailored: dict) -> str:
+def _exp_entry(title: str, dates: str, company: str, location: str, bullets_latex: str) -> str:
+    return (
+        f"    \\resumeSubheading\n"
+        f"      {{{title}}}{{{dates}}}\n"
+        f"      {{{company}}}{{{location}}}\n"
+        f"      \\resumeItemListStart\n"
+        f"        {bullets_latex}\n"
+        f"      \\resumeItemListEnd\n"
+    )
+
+
+_EXP_META = {
+    "swagkicks":   ("Frontend Engineer",       "Dec 2023 -- Mar 2024", "SwagKicks Technologies",                         "Karachi, Pakistan"),
+    "shispare":    ("Frontend Engineer",       "Oct 2023 -- Dec 2023", "Shispare",                                       "Karachi, Pakistan"),
+    "benchmatrix": ("Backend Developer",       "Sep 2022 -- Nov 2022", "BenchMatrix",                                    "Karachi, Pakistan"),
+    "catalyst":    ("Frontend Engineer",       "Apr 2022 -- Jul 2022", "Catalyst IT Solutions",                          "Karachi, Pakistan"),
+    "ncbc":        ("Python Developer Intern", "Jan 2021 -- Mar 2021", "National Center for Big Data and Cloud Computing","Karachi, Pakistan"),
+}
+
+_ROLE_ORDER = {
+    "ml_ai":    ["ncbc", "swagkicks", "shispare", "benchmatrix", "catalyst"],
+    "backend":  ["benchmatrix", "swagkicks", "shispare", "catalyst", "ncbc"],
+    "default":  ["swagkicks", "shispare", "benchmatrix", "catalyst", "ncbc"],
+}
+
+
+def _build_experience_section(tailored: dict, role_type: str) -> str:
+    titles_override = tailored.get("exp_titles", {})
+    order = _ROLE_ORDER.get(role_type, _ROLE_ORDER["default"])
+    lines = ["  \\resumeSubHeadingListStart\n"]
+    for key in order:
+        default_title, dates, company, location = _EXP_META[key]
+        title = titles_override.get(key, default_title)
+        bullets_latex = _bullets_to_latex(tailored.get(f"exp_{key}", []))
+        lines.append(_exp_entry(title, dates, company, location, bullets_latex))
+    lines.append("  \\resumeSubHeadingListEnd")
+    return "\n".join(lines)
+
+
+def _fill_template(tailored: dict, role_type: str = "default") -> str:
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
 
     replacements = {
@@ -253,6 +405,7 @@ def _fill_template(tailored: dict) -> str:
         "<<SKILLS_LANGUAGES>>":    _escape_latex(tailored.get("skills_languages", "")),
         "<<SKILLS_FRAMEWORKS>>":   _escape_latex(tailored.get("skills_frameworks", "")),
         "<<SKILLS_ML>>":           _escape_latex(tailored.get("skills_ml", "")),
+        "<<SKILLS_DEVOPS>>":       _escape_latex(tailored.get("skills_devops", "Docker, Git, CI/CD, Heroku, Netlify, AWS (familiar)")),
         "<<SKILLS_DATABASES>>":    _escape_latex(tailored.get("skills_databases", "")),
         "<<SKILLS_CONCEPTS>>":     _escape_latex(tailored.get("skills_concepts", "")),
         "<<SKILLS_TOOLS>>":        _escape_latex(tailored.get("skills_tools", "")),
@@ -269,6 +422,15 @@ def _fill_template(tailored: dict) -> str:
 
     for placeholder, value in replacements.items():
         template = template.replace(placeholder, value)
+
+    # Always rebuild experience section to apply title mapping and role-based ordering
+    exp_section = _build_experience_section(tailored, role_type)
+    template = re.sub(
+        r"(\\section\{Experience\}\n).*?(?=\\section\{)",
+        r"\1" + exp_section.replace("\\", "\\\\") + "\n\n",
+        template,
+        flags=re.DOTALL,
+    )
 
     return template
 
@@ -335,14 +497,24 @@ def _render_docx_fallback(tailored: dict, job: Job, output_path: Path):
         section.top_margin = Inches(0.6)
         section.bottom_margin = Inches(0.6)
 
+    master_data = _load_master_resume()
+    c       = master_data.get("contact", {})
+    c_name  = c.get("name", "")
+    c_phone = c.get("phone", "")
+    c_email = c.get("email", "")
+    c_li    = c.get("linkedin", "")
+    c_gh    = c.get("github", "")
+    edu_list = master_data.get("education", [])
+
     # Header
     h = doc.add_paragraph()
     h.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = h.add_run("KAZIM RAZA")
+    run = h.add_run(c_name.upper())
     run.bold = True
     run.font.size = Pt(16)
 
-    contact = doc.add_paragraph("224-262-0563 | kazimrizvi1999@gmail.com | linkedin.com/in/rizvi-kazim/ | github.com/kazimrizvi1999")
+    contact_line = " | ".join(filter(None, [c_phone, c_email, c_li, c_gh]))
+    contact = doc.add_paragraph(contact_line)
     contact.alignment = WD_ALIGN_PARAGRAPH.CENTER
     contact.runs[0].font.size = Pt(9)
 
@@ -362,12 +534,10 @@ def _render_docx_fallback(tailored: dict, job: Job, output_path: Path):
     doc.add_paragraph(tailored.get("summary", ""))
 
     section_heading("Education")
-    p = doc.add_paragraph()
-    p.add_run("Indiana Institute of Technology").bold = True
-    p.add_run(" — MS Information Systems, Aug 2025 – Dec 2026")
-    p = doc.add_paragraph()
-    p.add_run("NED University").bold = True
-    p.add_run(" — BS Electrical Engineering, Aug 2019 – Aug 2023")
+    for edu in edu_list:
+        p = doc.add_paragraph()
+        p.add_run(edu.get("institution", "")).bold = True
+        p.add_run(f" — {edu.get('degree', '')}, {edu.get('dates', '')}")
 
     section_heading("Experience")
     exp_map = [
@@ -413,6 +583,76 @@ def _render_docx_fallback(tailored: dict, job: Job, output_path: Path):
     logger.info("DOCX fallback written: %s", output_path)
 
 
+# ── ATS scoring (independent — uses Gemini so it can't be biased by Groq output) ────
+
+def ats_score_independent(tailored_latex: str, job_description: str) -> dict:
+    """Score tailored resume vs JD using Gemini. Returns score, matched, missing keywords."""
+    # Strip LaTeX markup for plain text comparison
+    plain = re.sub(r'\\[a-zA-Z]+\{([^}]*)\}', r'\1', tailored_latex)
+    plain = re.sub(r'\\[a-zA-Z]+\s*', ' ', plain)
+    plain = re.sub(r'[{}]', ' ', plain)
+    plain = plain[:4000]
+
+    prompt = ATS_SCORE_PROMPT.format(
+        job_description=job_description[:2000],
+        resume_plain_text=plain,
+    )
+    try:
+        raw = generate_gemini(prompt, max_tokens=700)
+        raw = re.sub(r"^```json\s*|^```\s*|```$", "", raw, flags=re.MULTILINE).strip()
+        match = re.search(r'\{.*\}', raw, re.DOTALL)
+        if match:
+            data = json.loads(match.group(0))
+            return {
+                "score": int(data.get("ats_score", 0)),
+                "matched_keywords": data.get("matched_keywords", []),
+                "missing_keywords": data.get("missing_keywords", []),
+            }
+    except Exception as e:
+        logger.warning("ATS independent scoring failed: %s", e)
+    return {"score": 0, "matched_keywords": [], "missing_keywords": []}
+
+
+# ── Manual tailoring (no DB writes) ──────────────────────────────────────────
+
+def tailor_for_jd(jd_text: str, job_title: str = "Software Engineer", safe_name: str = "manual") -> dict:
+    """
+    Tailor the resume for a raw JD string without touching the database.
+    Returns: {"pdf_path": str, "docx_path": str, "tex_path": str, "ats": dict}
+    """
+    class _FakeJob:
+        title = job_title
+        description = jd_text
+        company = "Manual"
+        job_id = safe_name
+
+    fake = _FakeJob()
+    master = _load_master_resume()
+    tailored, role_type = _tailor_with_ai(master, fake)
+
+    latex_source = _fill_template(tailored, role_type=role_type)
+
+    pdf_path  = config.RESUMES_DIR / f"resume_{safe_name}.pdf"
+    docx_path = config.RESUMES_DIR / f"resume_{safe_name}.docx"
+    tex_path  = config.RESUMES_DIR / f"resume_{safe_name}.tex"
+
+    tex_path.write_text(latex_source, encoding="utf-8")
+    pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
+    if not pdf_ok:
+        pdf_path = docx_path
+
+    _render_docx_fallback(tailored, fake, docx_path)
+
+    ats = ats_score_independent(latex_source, jd_text)
+
+    return {
+        "pdf_path":  str(pdf_path),
+        "docx_path": str(docx_path),
+        "tex_path":  str(tex_path),
+        "ats":       ats,
+    }
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def tailor_resume(job: Job) -> tuple[str, str]:
@@ -426,10 +666,10 @@ def tailor_resume(job: Job) -> tuple[str, str]:
 
     try:
         logger.info("Tailoring resume for: %s @ %s", job.title, job.company)
-        tailored = _tailor_with_ai(master, job)
+        tailored, role_type = _tailor_with_ai(master, job)
 
         # Fill LaTeX template
-        latex_source = _fill_template(tailored)
+        latex_source = _fill_template(tailored, role_type=role_type)
         tex_path.write_text(latex_source, encoding="utf-8")
         logger.info("LaTeX source saved: %s", tex_path)
 
@@ -446,10 +686,24 @@ def tailor_resume(job: Job) -> tuple[str, str]:
         keywords = ", ".join(tailored.get("keywords_used", [])[:8])
 
         db_job = session.get(Job, job.job_id)
-        db_job.tailored_resume_pdf = str(pdf_path)
-        db_job.tailored_resume_docx = str(docx_path)
+
+        # Upload to Supabase Storage (if service key is configured)
+        resume_pdf_ref  = str(pdf_path)
+        resume_docx_ref = str(docx_path)
+        if config.SUPABASE_SERVICE_KEY and job.user_id:
+            try:
+                from storage.supabase_storage import upload_resume
+                resume_pdf_ref  = upload_resume(job.user_id, pdf_path)
+                resume_docx_ref = upload_resume(job.user_id, docx_path)
+                logger.info("Uploaded resume to Supabase Storage: %s", resume_pdf_ref)
+            except Exception as upload_err:
+                logger.warning("Storage upload failed — keeping local path: %s", upload_err)
+
+        db_job.tailored_resume_pdf  = resume_pdf_ref
+        db_job.tailored_resume_docx = resume_docx_ref
         session.add(ApplicationLog(
             job_id=job.job_id,
+            user_id=getattr(job, "user_id", None),
             event="tailored",
             detail=f"ATS score estimate: {ats_score}/100. Keywords: {keywords}"
         ))
@@ -457,7 +711,12 @@ def tailor_resume(job: Job) -> tuple[str, str]:
 
     except Exception as e:
         logger.error("Resume tailoring failed for %s: %s", job.job_id, e)
-        session.add(ApplicationLog(job_id=job.job_id, event="error", detail=str(e)))
+        session.add(ApplicationLog(
+            job_id=job.job_id,
+            user_id=getattr(job, "user_id", None),
+            event="error",
+            detail=str(e),
+        ))
         session.commit()
         raise
     finally:

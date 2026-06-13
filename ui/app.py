@@ -1,123 +1,161 @@
 """
-Flask web dashboard for the Job Application System.
-Run with: python ui/app.py
-Then open: http://localhost:5000
+Flask web dashboard for ezApply.
+
+All API routes are protected by @require_auth (Supabase JWT).
+Every database query is scoped to the requesting user's user_id.
+
+Background work is dispatched to Celery workers via Redis.
+SSE log streaming reads from Redis pub/sub channel "logs:{user_id}".
 """
 
 import json
 import os
-import queue
 import subprocess
 import sys
-import threading
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, render_template, request, send_file
-
-# Add parent dir to path so we can import project modules
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from database.db import get_session, init_db
-from database.models import Job, ApplicationLog
+from flask import Flask, Response, jsonify, render_template, request, redirect
 from sqlalchemy import func
 
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from auth.middleware import require_auth, current_user_id
+from auth.encryption import encrypt, decrypt
+from database.db import get_session, init_db
+from database.models import ApplicationLog, Job, UserSettings
+import config
+
+# ── App setup ─────────────────────────────────────────────────────────────────
+
 app = Flask(__name__)
+
 BASE_DIR = Path(__file__).parent.parent
 
-# Global log queue for SSE streaming
-log_queue: queue.Queue = queue.Queue()
-pipeline_running = False
+
+@app.after_request
+def _skip_ngrok_warning(response):
+    response.headers["ngrok-skip-browser-warning"] = "true"
+    return response
 
 
-# ── helpers ───────────────────────────────────────────────────────────────────
+# ── Redis helper ──────────────────────────────────────────────────────────────
 
-def job_to_dict(job: Job) -> dict:
+def _redis():
+    import redis
+    return redis.from_url(config.REDIS_URL)
+
+
+# ── Serialisation helpers ─────────────────────────────────────────────────────
+
+def _job_to_dict(job: Job) -> dict:
     return {
-        "job_id": job.job_id,
-        "title": job.title,
-        "company": job.company,
-        "location": job.location or "",
-        "url": job.url,
-        "source": job.source or "",
-        "match_score": round(job.match_score or 0),
-        "status": job.status,
+        "job_id":         job.job_id,
+        "title":          job.title,
+        "company":        job.company,
+        "location":       job.location or "",
+        "url":            job.url,
+        "source":         job.source or "",
+        "match_score":    round(job.match_score or 0),
+        "status":         job.status,
         "opt_compatible": job.opt_compatible,
-        "date_posted": job.date_posted.strftime("%b %d") if job.date_posted else "",
-        "date_found": job.date_found.strftime("%b %d %H:%M") if job.date_found else "",
-        "applied_at": job.applied_at.strftime("%b %d %H:%M") if job.applied_at else "",
-        "has_resume": bool(job.tailored_resume_pdf),
-        "has_cover_letter": bool(job.cover_letter_pdf),
-        "skip_reason": job.skip_reason or "",
-        "score_breakdown": json.loads(job.score_breakdown) if job.score_breakdown else {},
+        "opt_flag_reason":job.opt_flag_reason or "",
+        "date_posted":    job.date_posted.strftime("%b %d") if job.date_posted else "",
+        "date_found":     job.date_found.strftime("%b %d %H:%M") if job.date_found else "",
+        "date_found_iso": job.date_found.isoformat() if job.date_found else "",
+        "date_posted_iso":job.date_posted.isoformat() if job.date_posted else "",
+        "applied_at":     job.applied_at.strftime("%b %d %H:%M") if job.applied_at else "",
+        "has_resume":     bool(job.tailored_resume_pdf),
+        "has_cover_letter":bool(job.cover_letter_pdf),
+        "skip_reason":    job.skip_reason or "",
+        "score_breakdown":json.loads(job.score_breakdown) if job.score_breakdown else {},
+        "easy_apply":     job.easy_apply,
     }
 
 
-def get_stats(session) -> dict:
-    def count(status):
-        return session.query(func.count(Job.job_id)).filter(Job.status == status).scalar() or 0
+def _get_stats(session, user_id: str) -> dict:
+    def count(status: str) -> int:
+        return session.query(func.count(Job.job_id)).filter(
+            Job.user_id == user_id, Job.status == status
+        ).scalar() or 0
 
     return {
-        "total": session.query(func.count(Job.job_id)).scalar() or 0,
-        "qualified": count("qualified"),
-        "applied": count("applied"),
-        "manual_required": count("manual_required"),
-        "skipped": count("skipped"),
-        "pending": count("pending"),
+        "total":          session.query(func.count(Job.job_id)).filter(Job.user_id == user_id).scalar() or 0,
+        "qualified":      count("qualified"),
+        "applied":        count("applied"),
+        "manual_required":count("manual_required"),
+        "skipped":        count("skipped"),
+        "pending":        count("pending"),
     }
 
 
-# ── routes ────────────────────────────────────────────────────────────────────
+# ── Auth endpoint ─────────────────────────────────────────────────────────────
+
+@app.route("/api/auth/me")
+@require_auth
+def auth_me():
+    """Verify token and return user_id — used by the frontend on load."""
+    return jsonify({"user_id": current_user_id()})
+
+
+# ── Index ─────────────────────────────────────────────────────────────────────
 
 @app.route("/")
 def index():
     init_db()
-    session = get_session()
-    stats = get_stats(session)
-    session.close()
-    return render_template("index.html", stats=stats)
+    return render_template("index.html")
 
+
+# ── Jobs ──────────────────────────────────────────────────────────────────────
 
 @app.route("/api/jobs")
+@require_auth
 def api_jobs():
     session = get_session()
-    status_filter = request.args.get("status", "all")
+    uid     = current_user_id()
+
+    q = session.query(Job).filter(Job.user_id == uid)
+    jobs = q.order_by(Job.date_found.desc(), Job.match_score.desc()).all()
+
     search = request.args.get("search", "").lower()
-
-    q = session.query(Job)
-    if status_filter != "all":
-        q = q.filter(Job.status == status_filter)
-    jobs = q.order_by(Job.date_found.desc()).all()
-
     if search:
-        jobs = [j for j in jobs if search in j.title.lower()
-                or search in (j.company or "").lower()
-                or search in (j.location or "").lower()]
+        jobs = [
+            j for j in jobs
+            if search in j.title.lower()
+            or search in (j.company or "").lower()
+            or search in (j.location or "").lower()
+        ]
 
-    result = [job_to_dict(j) for j in jobs]
+    result = [_job_to_dict(j) for j in jobs]
     session.close()
     return jsonify(result)
 
 
 @app.route("/api/stats")
+@require_auth
 def api_stats():
     session = get_session()
-    stats = get_stats(session)
+    stats   = _get_stats(session, current_user_id())
     session.close()
     return jsonify(stats)
 
 
 @app.route("/api/job/<job_id>")
+@require_auth
 def api_job_detail(job_id):
     session = get_session()
-    job = session.get(Job, job_id)
+    uid     = current_user_id()
+    job     = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
+
     if not job:
         session.close()
         return jsonify({"error": "Not found"}), 404
-    logs = session.query(ApplicationLog).filter(
-        ApplicationLog.job_id == job_id
+
+    logs = session.query(ApplicationLog).filter_by(
+        job_id=job_id, user_id=uid
     ).order_by(ApplicationLog.timestamp).all()
-    data = job_to_dict(job)
+
+    data = _job_to_dict(job)
     data["logs"] = [
         {"event": l.event, "detail": l.detail,
          "time": l.timestamp.strftime("%H:%M:%S") if l.timestamp else ""}
@@ -128,271 +166,466 @@ def api_job_detail(job_id):
 
 
 @app.route("/api/job/<job_id>/status", methods=["POST"])
+@require_auth
 def api_update_status(job_id):
-    session = get_session()
-    job = session.get(Job, job_id)
+    session    = get_session()
+    uid        = current_user_id()
+    job        = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
+    new_status = (request.json or {}).get("status")
+
     if not job:
         session.close()
         return jsonify({"error": "Not found"}), 404
-    new_status = request.json.get("status")
-    allowed = ["pending", "qualified", "applied", "manual_required", "skipped", "rejected"]
+
+    allowed = {"pending", "qualified", "applied", "manual_required",
+               "skipped", "rejected", "interview", "offer", "no_response"}
     if new_status not in allowed:
         session.close()
         return jsonify({"error": "Invalid status"}), 400
+
     job.status = new_status
     if new_status == "applied":
         job.applied_at = datetime.now(timezone.utc)
-    session.add(ApplicationLog(job_id=job_id, event=new_status, detail="Manually updated via UI"))
+
+    session.add(ApplicationLog(
+        job_id=job_id, user_id=uid,
+        event=new_status, detail="Manually updated via UI",
+    ))
     session.commit()
     session.close()
     return jsonify({"ok": True})
 
 
-@app.route("/api/reports")
-def api_reports():
-    reports_dir = BASE_DIR / "reports"
-    files = sorted(reports_dir.glob("report_*.md"), reverse=True)
-    return jsonify([f.name for f in files[:30]])
-
-
-@app.route("/api/report/<filename>")
-def api_report(filename):
-    report_path = BASE_DIR / "reports" / filename
-    if not report_path.exists():
-        return jsonify({"error": "Not found"}), 404
-    return report_path.read_text(encoding="utf-8")
-
+# ── Tailoring ─────────────────────────────────────────────────────────────────
 
 @app.route("/api/job/<job_id>/tailor", methods=["POST"])
+@require_auth
 def tailor_job(job_id):
-    """Tailor resume + cover letter for a single job in a background thread."""
-    import threading
     session = get_session()
-    job = session.get(Job, job_id)
+    uid     = current_user_id()
+    job     = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
     session.close()
+
     if not job:
         return jsonify({"error": "Not found"}), 404
 
-    def _run():
-        from modules.resume_tailor import tailor_resume
-        from modules.cover_letter import generate_cover_letter
-        try:
-            log_queue.put({"type": "log", "msg": f"Tailoring resume for {job.title} @ {job.company}..."})
-            tailor_resume(job)
-            log_queue.put({"type": "log", "msg": "Resume tailored successfully."})
-            generate_cover_letter(job)
-            log_queue.put({"type": "log", "msg": "Cover letter generated."})
-            log_queue.put({"type": "done", "msg": "Tailoring complete!"})
-        except Exception as e:
-            log_queue.put({"type": "error", "msg": f"Tailoring failed: {e}"})
-
-    threading.Thread(target=_run, daemon=True).start()
+    from tasks.pipeline_tasks import tailor_job_task
+    tailor_job_task.delay(job_id=job_id, user_id=uid)
     return jsonify({"ok": True})
 
 
+# ── Email outreach ─────────────────────────────────────────────────────────────
+
 @app.route("/api/job/<job_id>/outreach/preview", methods=["POST"])
+@require_auth
 def preview_outreach(job_id):
-    """Preview the cold email before sending — returns to, subject, body."""
+    import concurrent.futures
+
     session = get_session()
-    job = session.get(Job, job_id)
+    uid     = current_user_id()
+    job     = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
     session.close()
+
     if not job:
         return jsonify({"error": "Not found"}), 404
 
     try:
         from modules.email_outreach import get_email_preview
-        result = get_email_preview(job)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+            try:
+                result = ex.submit(get_email_preview, job).result(timeout=20)
+            except concurrent.futures.TimeoutError:
+                return jsonify({"error": f"Email search timed out for {job.company}."}), 400
         if "error" in result:
             return jsonify(result), 400
         return jsonify(result)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
 
 @app.route("/api/job/<job_id>/outreach/send", methods=["POST"])
+@require_auth
 def send_outreach(job_id):
-    """Actually send the email after user confirms preview."""
     session = get_session()
-    job = session.get(Job, job_id)
+    uid     = current_user_id()
+    job     = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
     session.close()
+
     if not job:
         return jsonify({"error": "Not found"}), 404
 
-    data = request.json or {}
-    to_email  = data.get("to", "")
-    subject   = data.get("subject", "")
-    body      = data.get("body", "")
+    data     = request.json or {}
+    to_email = data.get("to", "")
+    subject  = data.get("subject", "")
+    body     = data.get("body", "")
 
-    if not to_email or not subject or not body:
+    if not (to_email and subject and body):
         return jsonify({"error": "Missing email fields"}), 400
 
-    def _run():
-        from modules.email_outreach import _send_email
-        from database.models import ApplicationLog
-        from database.db import get_session as _gs
-        try:
-            log_queue.put({"type": "log", "msg": f"Sending email to {to_email}..."})
-            sent = _send_email(to_email, subject, body, job.tailored_resume_pdf or "")
-            s2 = _gs()
-            if sent:
-                s2.add(ApplicationLog(
-                    job_id=job_id,
-                    event="email_outreach",
-                    detail=f"Cold email sent to {to_email} | Subject: {subject}"
-                ))
-                s2.commit()
-                log_queue.put({"type": "done", "msg": f"Email sent to {to_email}!"})
-            else:
-                log_queue.put({"type": "error", "msg": "Failed to send email. Check EMAIL_PASSWORD in .env"})
-            s2.close()
-        except Exception as e:
-            log_queue.put({"type": "error", "msg": f"Send failed: {e}"})
-
-    threading.Thread(target=_run, daemon=True).start()
+    from tasks.pipeline_tasks import send_email_task
+    send_email_task.delay(
+        job_id=job_id,
+        user_id=uid,
+        to_email=to_email,
+        subject=subject,
+        body=body,
+    )
     return jsonify({"ok": True})
 
 
-@app.route("/api/outreach/run", methods=["POST"])
-def run_bulk_outreach():
-    """Send cold emails to all qualified jobs (max 20)."""
-    global pipeline_running
-    if pipeline_running:
-        return jsonify({"error": "Pipeline already running"}), 409
+# ── Downloads ─────────────────────────────────────────────────────────────────
 
-    def _run():
-        global pipeline_running
-        pipeline_running = True
-        from modules.email_outreach import run_outreach_for_qualified_jobs
+def _serve_file(storage_ref: str | None, bucket: str):
+    """
+    Serve a file by its storage reference.
+    - If storage_ref is a Supabase Storage path (no leading /), redirect to signed URL.
+    - If storage_ref is a local absolute path, serve directly.
+    """
+    if not storage_ref:
+        return "File not generated yet", 404
+
+    p = Path(storage_ref)
+    if p.is_absolute() and p.exists():
+        from flask import send_file
+        return send_file(str(p), as_attachment=True)
+
+    # Supabase Storage path
+    if config.SUPABASE_SERVICE_KEY:
         try:
-            log_queue.put({"type": "start", "msg": "Starting bulk email outreach..."})
-            results = run_outreach_for_qualified_jobs(limit=20)
-            sent = sum(1 for r in results if r["sent"])
-            log_queue.put({"type": "done", "msg": f"Outreach complete: {sent}/{len(results)} emails sent."})
-        except Exception as e:
-            log_queue.put({"type": "error", "msg": f"Bulk outreach failed: {e}"})
-        finally:
-            pipeline_running = False
+            from storage.supabase_storage import get_signed_url
+            url = get_signed_url(bucket, storage_ref, expires_in=300)
+            return redirect(url)
+        except Exception as exc:
+            return f"Could not generate download link: {exc}", 500
 
-    threading.Thread(target=_run, daemon=True).start()
-    return jsonify({"ok": True})
+    return "File not available", 404
 
 
 @app.route("/api/download/resume/<job_id>/<fmt>")
+@require_auth
 def download_resume(job_id, fmt):
+    from storage.supabase_storage import BUCKET_RESUMES
     session = get_session()
-    job = session.get(Job, job_id)
+    uid     = current_user_id()
+    job     = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
     session.close()
+
     if not job:
         return "Not found", 404
-    path = job.tailored_resume_pdf if fmt == "pdf" else job.tailored_resume_docx
-    if not path or not Path(path).exists():
-        return "File not generated yet", 404
-    return send_file(path, as_attachment=True)
+    ref = job.tailored_resume_pdf if fmt == "pdf" else job.tailored_resume_docx
+    return _serve_file(ref, BUCKET_RESUMES)
 
 
 @app.route("/api/download/cover/<job_id>/<fmt>")
+@require_auth
 def download_cover(job_id, fmt):
+    from storage.supabase_storage import BUCKET_COVER_LETTERS
     session = get_session()
-    job = session.get(Job, job_id)
+    uid     = current_user_id()
+    job     = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
     session.close()
+
     if not job:
         return "Not found", 404
-    path = job.cover_letter_pdf if fmt == "pdf" else job.cover_letter_docx
-    if not path or not Path(path).exists():
-        return "File not generated yet", 404
-    return send_file(path, as_attachment=True)
+    ref = job.cover_letter_pdf if fmt == "pdf" else job.cover_letter_docx
+    return _serve_file(ref, BUCKET_COVER_LETTERS)
 
 
-# ── Pipeline runner (background thread + SSE) ─────────────────────────────────
-
-def _run_pipeline_thread(mode: str):
-    global pipeline_running
-    pipeline_running = True
-    log_queue.put({"type": "start", "msg": f"Starting pipeline: {mode}"})
-
-    script = str(BASE_DIR / "main.py")
-    args = [sys.executable, script]
-    if mode == "discover":
-        args.append("--discover-only")
-    elif mode == "tailor":
-        args.append("--no-apply")
-    elif mode == "report":
-        args.append("--report-only")
-    # mode == "full" → no extra args
-
-    try:
-        proc = subprocess.Popen(
-            args,
-            cwd=str(BASE_DIR),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        )
-        for line in proc.stdout:
-            log_queue.put({"type": "log", "msg": line.rstrip()})
-        proc.wait()
-        status = "done" if proc.returncode == 0 else "error"
-        log_queue.put({"type": status, "msg": f"Pipeline finished (exit {proc.returncode})"})
-    except Exception as e:
-        log_queue.put({"type": "error", "msg": str(e)})
-    finally:
-        pipeline_running = False
-
+# ── Pipeline runner ───────────────────────────────────────────────────────────
 
 @app.route("/api/pipeline/run", methods=["POST"])
+@require_auth
 def run_pipeline():
-    global pipeline_running
-    if pipeline_running:
+    uid  = current_user_id()
+    mode = (request.json or {}).get("mode", "discover")
+
+    # Check if a pipeline task is already running for this user
+    r   = _redis()
+    key = f"pipeline_running:{uid}"
+    if r.get(key):
         return jsonify({"error": "Pipeline already running"}), 409
-    mode = request.json.get("mode", "discover")
-    thread = threading.Thread(target=_run_pipeline_thread, args=(mode,), daemon=True)
-    thread.start()
+
+    r.setex(key, 3600, "1")  # auto-expires after 1 h as safety valve
+
+    from tasks.pipeline_tasks import run_pipeline_task
+    run_pipeline_task.delay(mode=mode, user_id=uid)
     return jsonify({"ok": True, "mode": mode})
 
 
-@app.route("/api/pipeline/status")
-def pipeline_status():
-    return jsonify({"running": pipeline_running})
-
-
-@app.route("/api/pipeline/logs")
-def pipeline_logs():
-    """Server-Sent Events stream for live pipeline logs."""
-    def generate():
-        yield "data: {\"type\":\"connected\"}\n\n"
-        while True:
-            try:
-                item = log_queue.get(timeout=30)
-                yield f"data: {json.dumps(item)}\n\n"
-                if item.get("type") in ("done", "error"):
-                    break
-            except queue.Empty:
-                yield "data: {\"type\":\"ping\"}\n\n"
-    return Response(generate(), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
-
-SETTINGS_PATH = BASE_DIR / "settings.json"
-
-@app.route("/api/settings", methods=["GET"])
-def get_settings():
-    if SETTINGS_PATH.exists():
-        return jsonify(json.loads(SETTINGS_PATH.read_text()))
-    return jsonify({})
-
-@app.route("/api/settings", methods=["POST"])
-def save_settings():
-    data = request.json
-    allowed_keys = {"search_keywords", "excluded_seniority", "preferred_seniority",
-                    "min_match_score", "locations", "opt_only"}
-    clean = {k: v for k, v in data.items() if k in allowed_keys}
-    SETTINGS_PATH.write_text(json.dumps(clean, indent=2))
+@app.route("/api/pipeline/stop", methods=["POST"])
+@require_auth
+def stop_pipeline():
+    # Publish a stop signal; the task checks for it between subprocess lines
+    uid = current_user_id()
+    r   = _redis()
+    r.publish(f"logs:{uid}", json.dumps({"type": "error", "msg": "Pipeline stopped by user."}))
+    r.delete(f"pipeline_running:{uid}")
     return jsonify({"ok": True})
 
 
+@app.route("/api/pipeline/status")
+@require_auth
+def pipeline_status():
+    uid     = current_user_id()
+    running = bool(_redis().get(f"pipeline_running:{uid}"))
+    return jsonify({"running": running})
+
+
+@app.route("/api/pipeline/logs")
+@require_auth
+def pipeline_logs():
+    """SSE stream — subscribes to the Redis pub/sub channel for this user."""
+    uid = current_user_id()
+
+    def generate():
+        import redis
+        r      = redis.from_url(config.REDIS_URL)
+        pubsub = r.pubsub()
+        pubsub.subscribe(f"logs:{uid}")
+        yield 'data: {"type":"connected"}\n\n'
+
+        for message in pubsub.listen():
+            if message["type"] != "message":
+                continue
+            raw  = message["data"]
+            text = raw.decode() if isinstance(raw, bytes) else raw
+            yield f"data: {text}\n\n"
+            try:
+                item = json.loads(text)
+                if item.get("type") in ("done", "error"):
+                    # Clear running flag when pipeline finishes
+                    r2 = redis.from_url(config.REDIS_URL)
+                    r2.delete(f"pipeline_running:{uid}")
+                    break
+            except json.JSONDecodeError:
+                pass
+
+        pubsub.unsubscribe()
+
+    return Response(
+        generate(),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+# ── Scheduler ─────────────────────────────────────────────────────────────────
+
+_scheduler_proc: subprocess.Popen | None = None
+
+
+@app.route("/api/scheduler/status")
+@require_auth
+def scheduler_status():
+    global _scheduler_proc
+    running = _scheduler_proc is not None and _scheduler_proc.poll() is None
+    return jsonify({"running": running})
+
+
+@app.route("/api/scheduler/start", methods=["POST"])
+@require_auth
+def scheduler_start():
+    global _scheduler_proc
+    if _scheduler_proc and _scheduler_proc.poll() is None:
+        return jsonify({"ok": True, "msg": "Already running"})
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    _scheduler_proc = subprocess.Popen(
+        [sys.executable, str(BASE_DIR / "scheduler.py")],
+        cwd=str(BASE_DIR),
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", env=env,
+    )
+    return jsonify({"ok": True})
+
+
+@app.route("/api/scheduler/stop", methods=["POST"])
+@require_auth
+def scheduler_stop():
+    global _scheduler_proc
+    if _scheduler_proc and _scheduler_proc.poll() is None:
+        _scheduler_proc.terminate()
+        _scheduler_proc = None
+    return jsonify({"ok": True})
+
+
+# ── Stats ─────────────────────────────────────────────────────────────────────
+
+@app.route("/api/stats/applications")
+@require_auth
+def api_application_stats():
+    session    = get_session()
+    uid        = current_user_id()
+    today_start = datetime.combine(date.today(), datetime.min.time())
+
+    stats = {}
+    for s in ("applied", "no_response", "interview", "rejected", "offer"):
+        stats[s] = session.query(func.count(Job.job_id)).filter(
+            Job.user_id == uid, Job.status == s
+        ).scalar() or 0
+
+    stats["today"] = session.query(func.count(Job.job_id)).filter(
+        Job.user_id == uid, Job.applied_at >= today_start
+    ).scalar() or 0
+
+    session.close()
+    return jsonify(stats)
+
+
+# ── Settings — pipeline ───────────────────────────────────────────────────────
+
+@app.route("/api/settings", methods=["GET"])
+@require_auth
+def get_settings():
+    session = get_session()
+    uid     = current_user_id()
+    row     = session.get(UserSettings, uid)
+    session.close()
+
+    if not row:
+        return jsonify({
+            "search_keywords": config.SEARCH_KEYWORDS,
+            "min_match_score": config.MIN_MATCH_SCORE,
+            "locations":       config.PREFERRED_LOCATIONS,
+        })
+
+    return jsonify({
+        "search_keywords": json.loads(row.search_keywords) if row.search_keywords else config.SEARCH_KEYWORDS,
+        "min_match_score": row.min_match_score or config.MIN_MATCH_SCORE,
+        "locations":       json.loads(row.locations) if row.locations else config.PREFERRED_LOCATIONS,
+    })
+
+
+@app.route("/api/settings", methods=["POST"])
+@require_auth
+def save_settings():
+    session = get_session()
+    uid     = current_user_id()
+    data    = request.json or {}
+
+    row = session.get(UserSettings, uid)
+    if not row:
+        row = UserSettings(user_id=uid)
+        session.add(row)
+
+    if "search_keywords" in data:
+        row.search_keywords = json.dumps(data["search_keywords"])
+    if "min_match_score" in data:
+        row.min_match_score = int(data["min_match_score"])
+    if "locations" in data:
+        row.locations = json.dumps(data["locations"])
+
+    row.updated_at = datetime.utcnow()
+    session.commit()
+    session.close()
+    return jsonify({"ok": True})
+
+
+# ── Settings — API keys (per-user) ────────────────────────────────────────────
+
+@app.route("/api/settings/keys", methods=["GET"])
+@require_auth
+def get_api_keys():
+    """Return which keys are set (never return decrypted values to the client)."""
+    session = get_session()
+    uid     = current_user_id()
+    row     = session.get(UserSettings, uid)
+    session.close()
+
+    def _is_set(val) -> bool:
+        return bool(val and val.strip())
+
+    if not row:
+        return jsonify({
+            "groq_api_key":   False,
+            "gemini_api_key": False,
+            "ai_provider":    config.AI_PROVIDER,
+            "email_sender":   "",
+            "email_password": False,
+            "smtp_host":      config.SMTP_HOST,
+            "smtp_port":      config.SMTP_PORT,
+            "hunter_api_key": False,
+            "rapidapi_key":   False,
+        })
+
+    return jsonify({
+        "groq_api_key":   _is_set(row.groq_api_key),
+        "gemini_api_key": _is_set(row.gemini_api_key),
+        "ai_provider":    row.ai_provider or config.AI_PROVIDER,
+        "email_sender":   row.email_sender or "",
+        "email_password": _is_set(row.email_password),
+        "smtp_host":      row.smtp_host or config.SMTP_HOST,
+        "smtp_port":      row.smtp_port or config.SMTP_PORT,
+        "hunter_api_key": _is_set(row.hunter_api_key),
+        "rapidapi_key":   _is_set(row.rapidapi_key),
+    })
+
+
+@app.route("/api/settings/keys", methods=["POST"])
+@require_auth
+def save_api_keys():
+    """
+    Save per-user API keys (encrypted).
+    Send only the fields you want to update; omit fields to leave them unchanged.
+    Send an empty string "" to clear a key.
+    """
+    session = get_session()
+    uid     = current_user_id()
+    data    = request.json or {}
+
+    row = session.get(UserSettings, uid)
+    if not row:
+        row = UserSettings(user_id=uid)
+        session.add(row)
+
+    # Encrypted fields
+    for field in ("groq_api_key", "gemini_api_key", "email_password",
+                  "hunter_api_key", "rapidapi_key"):
+        if field in data:
+            val = data[field]
+            row.__setattr__(field, encrypt(val) if val else None)
+
+    # Plaintext fields
+    if "ai_provider" in data:
+        if data["ai_provider"] in ("groq", "gemini", "claude"):
+            row.ai_provider = data["ai_provider"]
+    if "email_sender" in data:
+        row.email_sender = data["email_sender"] or None
+    if "smtp_host" in data:
+        row.smtp_host = data["smtp_host"] or config.SMTP_HOST
+    if "smtp_port" in data:
+        try:
+            row.smtp_port = int(data["smtp_port"])
+        except (TypeError, ValueError):
+            pass
+
+    row.updated_at = datetime.utcnow()
+    session.commit()
+    session.close()
+    return jsonify({"ok": True})
+
+
+# ── Reports ───────────────────────────────────────────────────────────────────
+
+@app.route("/api/reports")
+@require_auth
+def api_reports():
+    files = sorted((BASE_DIR / "reports").glob("report_*.md"), reverse=True)
+    return jsonify([f.name for f in files[:30]])
+
+
+@app.route("/api/report/<filename>")
+@require_auth
+def api_report(filename):
+    path = BASE_DIR / "reports" / filename
+    if not path.exists():
+        return jsonify({"error": "Not found"}), 404
+    return path.read_text(encoding="utf-8")
+
+
+# ── Entry point ───────────────────────────────────────────────────────────────
+
 if __name__ == "__main__":
     init_db()
-    print("\n  Job Application Dashboard")
-    print("  Open in browser: http://localhost:5000\n")
-    app.run(debug=False, host="0.0.0.0", port=5000, threaded=True)
+    print("\n  ezApply Dashboard")
+    print("  Local:  http://localhost:5000\n")
+    app.run(debug=True, host="0.0.0.0", port=5000, threaded=True, use_reloader=False)

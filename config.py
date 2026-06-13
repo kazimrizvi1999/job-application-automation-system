@@ -1,84 +1,140 @@
+"""
+Central configuration — reads from environment variables / .env file.
+
+NEVER put real secrets as fallback values here.
+All keys must live in .env (git-ignored).
+"""
+
 import os
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 load_dotenv()
 
-BASE_DIR = Path(__file__).parent
-OUTPUT_DIR = BASE_DIR / "output"
-RESUMES_DIR = OUTPUT_DIR / "resumes"
+# ── Directories ───────────────────────────────────────────────────────────────
+
+BASE_DIR         = Path(__file__).parent
+OUTPUT_DIR       = BASE_DIR / "output"
+RESUMES_DIR      = OUTPUT_DIR / "resumes"
 COVER_LETTERS_DIR = OUTPUT_DIR / "cover_letters"
-REPORTS_DIR = BASE_DIR / "reports"
-LOGS_DIR = BASE_DIR / "logs"
+REPORTS_DIR      = BASE_DIR / "reports"
+LOGS_DIR         = BASE_DIR / "logs"
 
-for d in [RESUMES_DIR, COVER_LETTERS_DIR, REPORTS_DIR, LOGS_DIR]:
-    d.mkdir(parents=True, exist_ok=True)
+for _d in [RESUMES_DIR, COVER_LETTERS_DIR, REPORTS_DIR, LOGS_DIR]:
+    _d.mkdir(parents=True, exist_ok=True)
 
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
-CLAUDE_MODEL = "claude-sonnet-4-5"
+# ── Supabase (auth + Postgres + Storage) ─────────────────────────────────────
 
-# AI provider for resume/cover letter tailoring
-# Options: "gemini" (free) or "claude" (paid)
-AI_PROVIDER = os.getenv("AI_PROVIDER", "groq")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6LcuLHBfYUwT2qUH3eGq-zeHkepOwcFpu3j8o9pMfpHlA")
-GEMINI_MODEL = "gemini-2.0-flash-lite"
+SUPABASE_URL         = os.getenv("SUPABASE_URL", "")
+SUPABASE_ANON_KEY    = os.getenv("SUPABASE_ANON_KEY", "")
+SUPABASE_JWT_SECRET  = os.getenv("SUPABASE_JWT_SECRET", "")
+SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")  # for server-side Storage ops
 
-# Groq — free + ultra fast (1-2 sec responses)
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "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")
-GROQ_MODEL = "llama-3.3-70b-versatile"  # best free model on Groq
+# ── Redis / Celery ────────────────────────────────────────────────────────────
 
-EMAIL_SENDER = os.getenv("EMAIL_SENDER", "")
-EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD", "")
-EMAIL_RECIPIENT = os.getenv("EMAIL_RECIPIENT", EMAIL_SENDER)
-SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
-SMTP_PORT = int(os.getenv("SMTP_PORT", 587))
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
+# ── Encryption (API keys at rest) ─────────────────────────────────────────────
+# Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
+
+# ── Database ──────────────────────────────────────────────────────────────────
+
+# Local dev:  leave DATABASE_URL unset → SQLite
+# Production: set DATABASE_URL to Supabase Postgres connection string
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/jobs.db")
 
-SEARCH_RADIUS_DAYS = int(os.getenv("SEARCH_RADIUS_DAYS", 2))
+# ── AI providers ──────────────────────────────────────────────────────────────
+
+AI_PROVIDER    = os.getenv("AI_PROVIDER", "groq")
+
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+CLAUDE_MODEL      = "claude-sonnet-4-6"
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL   = "gemini-2.0-flash-lite"
+
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL   = "llama-3.3-70b-versatile"
+
+# ── Email ─────────────────────────────────────────────────────────────────────
+
+EMAIL_SENDER    = os.getenv("EMAIL_SENDER", "")
+EMAIL_PASSWORD  = os.getenv("EMAIL_PASSWORD", "")
+EMAIL_RECIPIENT = os.getenv("EMAIL_RECIPIENT", EMAIL_SENDER)
+SMTP_HOST       = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT       = int(os.getenv("SMTP_PORT", 587))
+
+# ── Third-party APIs ──────────────────────────────────────────────────────────
 
 def _clean(val: str) -> str:
-    """Strip non-ASCII garbage (← arrows etc.) that may be copied from docs."""
+    """Strip non-ASCII chars that may be copied from docs/terminals."""
     return val.encode("ascii", errors="ignore").decode().strip()
 
-RAPIDAPI_KEY = _clean(os.getenv("RAPIDAPI_KEY", ""))
-HUNTER_API_KEY = _clean(os.getenv("HUNTER_API_KEY", ""))
-APOLLO_API_KEY = _clean(os.getenv("APOLLO_API_KEY", ""))
-LINKEDIN_EMAIL = _clean(os.getenv("LINKEDIN_EMAIL", ""))
+RAPIDAPI_KEY    = _clean(os.getenv("RAPIDAPI_KEY", ""))
+HUNTER_API_KEY  = _clean(os.getenv("HUNTER_API_KEY", ""))
+APOLLO_API_KEY  = _clean(os.getenv("APOLLO_API_KEY", ""))
+PROSPEO_API_KEY = _clean(os.getenv("PROSPEO_API_KEY", ""))
+SNOV_USER_ID    = _clean(os.getenv("SNOV_USER_ID", ""))
+SNOV_SECRET     = _clean(os.getenv("SNOV_SECRET", ""))
+LINKEDIN_EMAIL    = _clean(os.getenv("LINKEDIN_EMAIL", ""))
 LINKEDIN_PASSWORD = _clean(os.getenv("LINKEDIN_PASSWORD", ""))
 
-def _load_settings() -> dict:
-    settings_path = BASE_DIR / "settings.json"
-    if settings_path.exists():
-        import json as _json
-        with open(settings_path) as f:
-            return _json.load(f)
-    return {}
+# ── Pipeline defaults (overridden by per-user settings in DB) ─────────────────
 
-_settings = _load_settings()
+SEARCH_RADIUS_DAYS = int(os.getenv("SEARCH_RADIUS_DAYS", 2))
+DAILY_RUN_HOUR     = int(os.getenv("DAILY_RUN_HOUR", 8))
+DAILY_RUN_MINUTE   = int(os.getenv("DAILY_RUN_MINUTE", 0))
 
-SEARCH_KEYWORDS = _settings.get("search_keywords") or [k.strip() for k in os.getenv(
+SEARCH_KEYWORDS = [k.strip() for k in os.getenv(
     "SEARCH_KEYWORDS",
-    "Software Engineer,Software Engineer Intern,Full Stack Developer,Backend Developer,Frontend Developer,React Developer,Node.js Developer,Machine Learning Engineer,AI Engineer,MLOps Engineer,LLM Engineer,AI Intern,Machine Learning Intern,Software Development Engineer"
+    "Software Engineer,Software Engineer Intern,Full Stack Developer,Backend Developer,"
+    "Frontend Developer,React Developer,Node.js Developer,Machine Learning Engineer,"
+    "AI Engineer,MLOps Engineer,LLM Engineer,AI Intern,Machine Learning Intern,"
+    "Software Development Engineer"
 ).split(",")]
 
-MIN_MATCH_SCORE = _settings.get("min_match_score") or int(os.getenv("MIN_MATCH_SCORE", 60))
+MIN_MATCH_SCORE = int(os.getenv("MIN_MATCH_SCORE", 60))
 
 PREFERRED_LOCATIONS = [l.strip() for l in os.getenv(
     "PREFERRED_LOCATIONS",
     "Remote,Chicago,Indiana,Ohio,Michigan,New York,Texas"
 ).split(",")]
 
-DAILY_RUN_HOUR = int(os.getenv("DAILY_RUN_HOUR", 8))
-DAILY_RUN_MINUTE = int(os.getenv("DAILY_RUN_MINUTE", 0))
-
 RESUME_MASTER_PATH = BASE_DIR / "resume_master.json"
 
-# OPT filter keywords
+
+def get_contact() -> dict:
+    """Return the contact block from resume_master.json."""
+    import json
+    with open(RESUME_MASTER_PATH, encoding="utf-8") as f:
+        return json.load(f).get("contact", {})
+
+
+def _load_settings() -> dict:
+    settings_path = BASE_DIR / "settings.json"
+    if settings_path.exists():
+        import json
+        with open(settings_path) as f:
+            return json.load(f)
+    return {}
+
+
+_settings = _load_settings()
+
+# Allow settings.json overrides for local dev
+if _settings.get("search_keywords"):
+    SEARCH_KEYWORDS = _settings["search_keywords"]
+if _settings.get("min_match_score"):
+    MIN_MATCH_SCORE = _settings["min_match_score"]
+
+# ── OPT / eligibility signals ─────────────────────────────────────────────────
+
 OPT_POSITIVE_SIGNALS = [
     "opt", "cpt", "f-1", "f1", "visa sponsorship", "will sponsor",
     "sponsorship available", "open to sponsorship", "otp friendly",
-    "no sponsorship required", "work authorization not required"
+    "no sponsorship required", "work authorization not required",
 ]
 
 OPT_NEGATIVE_SIGNALS = [
@@ -87,7 +143,7 @@ OPT_NEGATIVE_SIGNALS = [
     "security clearance required", "secret clearance", "top secret",
     "must be authorized to work without sponsorship",
     "not able to provide sponsorship", "does not offer sponsorship",
-    "green card", "citizen or permanent resident only"
+    "green card", "citizen or permanent resident only",
 ]
 
 TARGET_ROLES = [
@@ -101,6 +157,8 @@ TARGET_ROLES = [
     "machine learning intern", "ai intern", "swe intern",
 ]
 
-PREFERRED_INDUSTRIES = ["technology", "software", "saas", "artificial intelligence", "ai",
-                         "machine learning", "fintech", "startup", "cloud", "cybersecurity",
-                         "healthcare tech", "edtech", "consulting"]
+PREFERRED_INDUSTRIES = [
+    "technology", "software", "saas", "artificial intelligence", "ai",
+    "machine learning", "fintech", "startup", "cloud", "cybersecurity",
+    "healthcare tech", "edtech", "consulting",
+]

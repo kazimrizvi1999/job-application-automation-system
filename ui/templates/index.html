@@ -3,1034 +3,1423 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Job Application Dashboard</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+  <title>ezApply</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <style>
-    body { background: #0f1117; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
-    .card { background: #1a1d27; border: 1px solid #2d3148; border-radius: 12px; }
-    .badge-pending    { background:#2d3748; color:#a0aec0; }
-    .badge-qualified  { background:#1a365d; color:#63b3ed; }
-    .badge-applied    { background:#1c4532; color:#68d391; }
-    .badge-skipped    { background:#2d1515; color:#fc8181; }
-    .badge-manual_required { background:#3d2c0a; color:#f6ad55; }
-    .badge-rejected   { background:#2d1515; color:#fc8181; }
-    .source-linkedin  { background:#0a66c2; }
-    .source-indeed    { background:#2164f3; }
-    .source-remotive  { background:#6d28d9; }
-    .source-jobicy    { background:#059669; }
-    .source-jsearch   { background:#b45309; }
-    .log-line { font-family: monospace; font-size: 12px; padding: 2px 0; border-bottom: 1px solid #1e2130; }
-    .log-info  { color: #63b3ed; }
-    .log-warn  { color: #f6ad55; }
-    .log-error { color: #fc8181; }
-    .log-done  { color: #68d391; }
-    ::-webkit-scrollbar { width: 6px; }
-    ::-webkit-scrollbar-track { background: #1a1d27; }
-    ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 3px; }
-    .tab-active { border-bottom: 2px solid #6366f1; color: #a5b4fc; }
-    tr:hover { background: #1e2235 !important; }
-    .score-high   { color: #68d391; }
-    .score-medium { color: #f6ad55; }
-    .score-low    { color: #fc8181; }
-    .btn-primary { background: #6366f1; color: white; border-radius: 8px; padding: 8px 18px; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s; }
-    .btn-primary:hover { background: #4f46e5; }
-    .btn-primary:disabled { background: #374151; color: #6b7280; cursor: not-allowed; }
-    .btn-ghost { background: transparent; border: 1px solid #374151; color: #9ca3af; border-radius: 8px; padding: 6px 14px; font-size: 13px; cursor: pointer; transition: all 0.2s; }
-    .btn-ghost:hover { border-color: #6366f1; color: #a5b4fc; }
-    .modal-bg { background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); }
-    input, select { background: #12151f; border: 1px solid #2d3148; color: #e2e8f0; border-radius: 8px; padding: 8px 12px; font-size: 14px; outline: none; }
-    input:focus, select:focus { border-color: #6366f1; }
-    .spinner { width:16px; height:16px; border:2px solid #374151; border-top-color:#6366f1; border-radius:50%; animation: spin 0.8s linear infinite; display:inline-block; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .pulse { animation: pulse 2s infinite; }
-    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.5} }
+    :root {
+      --bg:        #0f1015;
+      --surface:   #18191f;
+      --border:    #2a2b35;
+      --text:      #e2e4ec;
+      --muted:     #7a7d8e;
+      --accent:    #7f77dd;
+      --accent-dk: #6560c0;
+      --green:     #4ade80;
+      --red:       #f87171;
+      --yellow:    #fbbf24;
+      --blue:      #60a5fa;
+      --purple:    #c084fc;
+    }
+    @media (prefers-color-scheme: light) {
+      :root { --bg:#f4f4f8; --surface:#ffffff; --border:#dddde8; --text:#1a1b26; --muted:#6b6e82; }
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: system-ui,-apple-system,sans-serif; min-height:100vh; }
+
+    /* Header */
+    header {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:14px 24px; border-bottom:1px solid var(--border);
+      background:var(--surface); position:sticky; top:0; z-index:100;
+    }
+    .logo { display:flex; align-items:center; gap:10px; }
+    .logo-mark { width:32px; height:32px; border-radius:8px; background:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; color:#fff; }
+    .logo-text { font-weight:700; font-size:1.1rem; }
+    .logo-sub  { font-size:0.75rem; color:var(--muted); }
+    .pipeline-indicator { display:none; align-items:center; gap:8px; font-size:0.8rem; color:var(--accent); }
+    .pipeline-indicator.active { display:flex; }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--accent); animation:pulse 1.4s infinite; }
+
+    /* Tabs */
+    nav { display:flex; gap:4px; padding:12px 24px 0; border-bottom:1px solid var(--border); background:var(--surface); }
+    .tab { padding:8px 18px; border:none; background:transparent; color:var(--muted); font-size:0.9rem; font-weight:500; cursor:pointer; border-bottom:2px solid transparent; transition:all 0.15s; }
+    .tab:hover { color:var(--text); }
+    .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+
+    /* Layout */
+    main { max-width:1200px; margin:0 auto; padding:24px; }
+    section { display:none; }
+    section.active { display:block; }
+
+    /* Cards */
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; }
+    .card+.card { margin-top:16px; }
+
+    /* Buttons */
+    .btn { display:inline-flex; align-items:center; gap:6px; padding:8px 18px; border-radius:8px; font-size:0.86rem; font-weight:600; cursor:pointer; border:none; transition:all 0.15s; text-decoration:none; }
+    .btn-primary { background:var(--accent); color:#fff; }
+    .btn-primary:hover:not(:disabled) { background:var(--accent-dk); }
+    .btn-primary:disabled { opacity:0.45; cursor:not-allowed; }
+    .btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
+    .btn-ghost:hover { border-color:var(--accent); color:var(--accent); }
+    .btn-success { background:rgba(74,222,128,0.15); color:var(--green); border:1px solid rgba(74,222,128,0.3); }
+    .btn-success:hover { background:rgba(74,222,128,0.25); }
+    .btn-sm { padding:5px 12px; font-size:0.78rem; }
+
+    /* Toolbar */
+    .toolbar { display:flex; gap:10px; align-items:center; margin-bottom:14px; flex-wrap:wrap; }
+    .toolbar input, .toolbar select {
+      background:var(--bg); border:1px solid var(--border); border-radius:8px;
+      color:var(--text); font-size:0.85rem; padding:7px 11px; outline:none;
+    }
+    .toolbar input { flex:1; min-width:160px; }
+    .toolbar input:focus, .toolbar select:focus { border-color:var(--accent); }
+
+    /* Settings / Keys */
+    .keys-label { display:block; font-size:0.76rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px; }
+    .keys-input { width:100%; background:var(--bg); border:1px solid var(--border); border-radius:8px; color:var(--text); font-size:0.85rem; padding:8px 11px; outline:none; }
+    .keys-input:focus { border-color:var(--accent); }
+    .key-badge { font-size:0.72rem; margin-left:6px; }
+    .key-badge.set   { color:var(--green); }
+    .key-badge.unset { color:var(--muted); }
+
+    /* Table */
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:0.84rem; }
+    th { text-align:left; padding:8px 12px; font-size:0.72rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; border-bottom:1px solid var(--border); white-space:nowrap; }
+    td { padding:10px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
+    tr:last-child td { border-bottom:none; }
+    tbody tr { cursor:pointer; transition:background 0.1s; }
+    tbody tr:hover { background:color-mix(in srgb,var(--accent) 6%,transparent); }
+    .empty-row { cursor:default !important; }
+    .empty-row td { text-align:center; color:var(--muted); padding:36px; }
+
+    /* Badges */
+    .badge { display:inline-block; padding:2px 9px; border-radius:99px; font-size:0.7rem; font-weight:600; text-transform:uppercase; white-space:nowrap; }
+    .badge-qualified     { background:rgba(96,165,250,0.15);  color:var(--blue); }
+    .badge-applied       { background:rgba(74,222,128,0.15);  color:var(--green); }
+    .badge-pending       { background:rgba(122,125,142,0.15); color:var(--muted); }
+    .badge-skipped       { background:rgba(248,113,113,0.1);  color:var(--red); }
+    .badge-manual_required { background:rgba(251,191,36,0.15); color:var(--yellow); }
+    .badge-interview     { background:rgba(74,222,128,0.2);   color:var(--green); }
+    .badge-rejected      { background:rgba(248,113,113,0.15); color:var(--red); }
+    .badge-no_response   { background:rgba(122,125,142,0.15); color:var(--muted); }
+    .badge-offer         { background:rgba(192,132,252,0.15); color:var(--purple); }
+
+    .score-high   { color:var(--green); font-weight:700; }
+    .score-medium { color:var(--yellow); font-weight:700; }
+    .score-low    { color:var(--red); font-weight:700; }
+    .opt-yes { color:var(--green); }
+    .opt-no  { color:var(--red); }
+    .opt-unk { color:var(--muted); }
+    .source-badge { display:inline-block; padding:1px 7px; border-radius:4px; font-size:0.68rem; font-weight:600; background:rgba(127,119,221,0.15); color:var(--accent); }
+    td a { color:var(--accent); text-decoration:none; }
+    td a:hover { text-decoration:underline; }
+
+    /* Status select in tracker */
+    .status-select { background:transparent; border:1px solid var(--border); color:var(--text); border-radius:6px; padding:3px 6px; font-size:0.78rem; cursor:pointer; }
+
+    /* ── JOB DETAIL MODAL ── */
+    .modal-backdrop {
+      display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72);
+      backdrop-filter:blur(4px); z-index:200; overflow-y:auto; padding:32px 16px;
+    }
+    .modal-backdrop.open { display:flex; align-items:flex-start; justify-content:center; }
+    .modal {
+      background:var(--surface); border:1px solid var(--border); border-radius:16px;
+      width:100%; max-width:760px; padding:28px; position:relative;
+    }
+    .modal-close { position:absolute; top:16px; right:16px; background:transparent; border:none; color:var(--muted); font-size:1.3rem; cursor:pointer; line-height:1; }
+    .modal-close:hover { color:var(--text); }
+    .modal-title { font-size:1.15rem; font-weight:700; margin-bottom:4px; }
+    .modal-subtitle { font-size:0.85rem; color:var(--muted); margin-bottom:16px; }
+    .modal-meta { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px; align-items:center; }
+
+    .modal-section { margin-top:20px; }
+    .modal-section-title { font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:10px; }
+
+    .action-row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
+
+    /* Email preview */
+    .email-preview { background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:16px; margin-top:12px; display:none; }
+    .email-field { margin-bottom:10px; }
+    .email-field label { font-size:0.72rem; font-weight:600; color:var(--muted); text-transform:uppercase; display:block; margin-bottom:3px; }
+    .email-field .val { font-size:0.85rem; }
+    .email-body-text { font-size:0.82rem; line-height:1.6; white-space:pre-wrap; max-height:200px; overflow-y:auto; }
+    .email-send-row { display:flex; gap:8px; margin-top:12px; align-items:center; }
+
+    /* Download links */
+    .dl-row { display:flex; gap:8px; flex-wrap:wrap; }
+
+    /* Log */
+    .log-panel { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:10px; max-height:160px; overflow-y:auto; font-family:monospace; font-size:0.76rem; margin-top:10px; }
+    .log-line { padding:1px 0; }
+    .log-info  { color:var(--blue); }
+    .log-warn  { color:var(--yellow); }
+    .log-error { color:var(--red); }
+    .log-done  { color:var(--green); }
+
+    /* Pipeline section */
+    .pipeline-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:20px; }
+    .stat-card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:16px; }
+    .stat-val { font-size:1.8rem; font-weight:800; }
+    .stat-lbl { font-size:0.76rem; color:var(--muted); margin-top:2px; }
+    .ctrl-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+    .sched-status { font-size:0.8rem; padding:4px 12px; border-radius:99px; }
+    .sched-on  { background:rgba(74,222,128,0.15); color:var(--green); }
+    .sched-off { background:rgba(122,125,142,0.15); color:var(--muted); }
+    .pipeline-log { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; max-height:220px; overflow-y:auto; font-family:monospace; font-size:0.76rem; }
+    .mode-row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+    .mode-btn { padding:6px 14px; border-radius:6px; font-size:0.82rem; border:1px solid var(--border); background:transparent; color:var(--muted); cursor:pointer; transition:all 0.15s; }
+    .mode-btn.selected { border-color:var(--accent); color:var(--accent); background:rgba(127,119,221,0.1); }
+    .section-title { font-size:1rem; font-weight:700; margin-bottom:14px; }
+
+    /* Spinner */
+    .spinner { width:14px; height:14px; border:2px solid rgba(255,255,255,0.3); border-top-color:#fff; border-radius:50%; animation:spin 0.7s linear infinite; display:inline-block; }
+    .spinner-dark { border-color:var(--border); border-top-color:var(--accent); }
+    @keyframes spin  { to { transform:rotate(360deg); } }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    /* Easy Apply status badges */
+    .badge-review_pending { background:rgba(251,191,36,0.15); color:var(--yellow); }
+    .badge-captcha_stop   { background:rgba(248,113,113,0.15); color:var(--red); }
+    .badge-error          { background:rgba(248,113,113,0.15); color:var(--red); }
+
+    /* Easy Apply inline indicators in jobs table */
+    .ea-badge { display:inline-block; padding:1px 6px; border-radius:4px; font-size:0.65rem; font-weight:700; margin-left:4px; white-space:nowrap; }
+    .ea-badge-yes { background:rgba(74,222,128,0.15); color:var(--green); }
+    .ea-badge-no  { background:rgba(122,125,142,0.12); color:var(--muted); }
+
+    /* Unknown questions list */
+    .uq-item { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:8px; }
+    .uq-question { font-size:0.83rem; font-weight:600; margin-bottom:6px; }
+    .uq-answer   { font-size:0.8rem;  color:var(--muted); margin-bottom:8px; font-style:italic; }
+    .uq-promote-row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+    .uq-key-input { background:var(--surface); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:0.78rem; padding:4px 8px; outline:none; flex:1; min-width:140px; }
+    .uq-key-input:focus { border-color:var(--accent); }
+
+    @media (max-width:640px) {
+      main { padding:16px; }
+      .modal { padding:18px; }
+    }
+
+    /* ── Login screen ── */
+    #login-screen {
+      display:none; position:fixed; inset:0; z-index:999;
+      background:var(--bg); align-items:center; justify-content:center;
+    }
+    #login-screen.visible { display:flex; }
+    .login-card {
+      background:var(--surface); border:1px solid var(--border); border-radius:16px;
+      padding:36px 32px; width:100%; max-width:400px;
+    }
+    .login-logo { display:flex; align-items:center; gap:10px; margin-bottom:28px; }
+    .login-logo-mark { width:36px; height:36px; border-radius:9px; background:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:18px; color:#fff; }
+    .login-logo-text { font-weight:700; font-size:1.15rem; }
+    .login-tabs { display:flex; gap:0; margin-bottom:24px; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+    .login-tab { flex:1; padding:8px; text-align:center; font-size:0.85rem; font-weight:600; cursor:pointer; background:transparent; border:none; color:var(--muted); transition:all 0.15s; }
+    .login-tab.active { background:var(--accent); color:#fff; }
+    .login-field { margin-bottom:14px; }
+    .login-field label { display:block; font-size:0.75rem; font-weight:600; color:var(--muted); margin-bottom:5px; text-transform:uppercase; letter-spacing:.04em; }
+    .login-field input {
+      width:100%; padding:10px 12px; border-radius:8px;
+      border:1px solid var(--border); background:var(--bg);
+      color:var(--text); font-size:0.9rem; outline:none;
+    }
+    .login-field input:focus { border-color:var(--accent); }
+    .login-submit { width:100%; padding:11px; border-radius:8px; border:none; background:var(--accent); color:#fff; font-size:0.9rem; font-weight:700; cursor:pointer; margin-top:4px; transition:background 0.15s; }
+    .login-submit:hover { background:var(--accent-dk); }
+    .login-submit:disabled { opacity:0.5; cursor:not-allowed; }
+    .login-msg { font-size:0.8rem; margin-top:12px; text-align:center; min-height:1.2em; }
+    .login-msg.error { color:var(--red); }
+    .login-msg.success { color:var(--green); }
   </style>
 </head>
-<body class="min-h-screen">
+<body>
 
-<!-- Header -->
-<header class="border-b border-gray-800 px-6 py-4 flex items-center justify-between">
-  <div class="flex items-center gap-3">
-    <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center">
-      <i data-lucide="briefcase" class="w-4 h-4 text-white"></i>
+<!-- ══════════════════ LOGIN SCREEN ══════════════════ -->
+<div id="login-screen" class="visible">
+  <div class="login-card">
+    <div class="login-logo">
+      <div class="login-logo-mark">ez</div>
+      <div class="login-logo-text">ezApply</div>
     </div>
+    <div class="login-tabs">
+      <button class="login-tab active" onclick="switchAuthTab('login', this)">Sign In</button>
+      <button class="login-tab"        onclick="switchAuthTab('signup', this)">Sign Up</button>
+    </div>
+    <div class="login-field">
+      <label>Email</label>
+      <input type="email" id="auth-email" placeholder="you@email.com" autocomplete="email"/>
+    </div>
+    <div class="login-field">
+      <label>Password</label>
+      <input type="password" id="auth-password" placeholder="••••••••" autocomplete="current-password"
+        onkeydown="if(event.key==='Enter') submitAuth()"/>
+    </div>
+    <button class="login-submit" id="auth-submit-btn" onclick="submitAuth()">Sign In</button>
+    <div class="login-msg" id="auth-msg"></div>
+  </div>
+</div>
+
+<header>
+  <div class="logo">
+    <div class="logo-mark">ez</div>
     <div>
-      <h1 class="font-semibold text-white text-lg">Job Application Dashboard</h1>
-      <p class="text-xs text-gray-500">Kazim Raza · F-1 OPT · Software Engineering & AI</p>
+      <div class="logo-text">ezApply</div>
+      <div class="logo-sub">International Student Job Pipeline</div>
     </div>
   </div>
-  <div class="flex items-center gap-2">
-    <span id="pipeline-indicator" class="hidden items-center gap-2 text-xs text-indigo-400 pulse">
-      <span class="spinner"></span> Pipeline running...
-    </span>
-    <button onclick="openSettings()" class="btn-ghost flex items-center gap-2 mr-1">
-      <i data-lucide="settings" class="w-4 h-4"></i> Settings
-    </button>
-    <button onclick="openPipelineModal()" class="btn-primary flex items-center gap-2">
-      <i data-lucide="play" class="w-4 h-4"></i> Run Pipeline
-    </button>
+  <div style="display:flex;align-items:center;gap:12px">
+    <div class="pipeline-indicator" id="pipeline-indicator">
+      <div class="dot"></div> Pipeline running…
+    </div>
+    <span id="header-email" style="font-size:0.78rem;color:var(--muted)"></span>
+    <button class="btn btn-ghost btn-sm" id="signout-btn" onclick="signOut()" style="display:none">Sign Out</button>
   </div>
 </header>
 
-<!-- Stats Row -->
-<div class="px-6 py-5 grid grid-cols-2 md:grid-cols-6 gap-4" id="stats-row">
-  <div class="card p-4 col-span-1">
-    <p class="text-xs text-gray-500 mb-1">Total Found</p>
-    <p class="text-2xl font-bold text-white" id="stat-total">—</p>
-  </div>
-  <div class="card p-4">
-    <p class="text-xs text-gray-500 mb-1">Qualified</p>
-    <p class="text-2xl font-bold text-blue-400" id="stat-qualified">—</p>
-  </div>
-  <div class="card p-4">
-    <p class="text-xs text-gray-500 mb-1">Applied</p>
-    <p class="text-2xl font-bold text-green-400" id="stat-applied">—</p>
-  </div>
-  <div class="card p-4">
-    <p class="text-xs text-gray-500 mb-1">Manual</p>
-    <p class="text-2xl font-bold text-yellow-400" id="stat-manual">—</p>
-  </div>
-  <div class="card p-4">
-    <p class="text-xs text-gray-500 mb-1">Skipped</p>
-    <p class="text-2xl font-bold text-red-400" id="stat-skipped">—</p>
-  </div>
-  <div class="card p-4">
-    <p class="text-xs text-gray-500 mb-1">Pending</p>
-    <p class="text-2xl font-bold text-gray-300" id="stat-pending">—</p>
-  </div>
-</div>
+<nav>
+  <button class="tab active" onclick="switchTab('jobs', this)">Jobs</button>
+  <button class="tab" onclick="switchTab('pipeline', this)">Pipeline Controls</button>
+  <button class="tab" onclick="switchTab('settings', this)">Settings</button>
+</nav>
 
-<!-- Main Content -->
-<div class="px-6 pb-6 flex flex-col gap-4">
+<main>
 
-  <!-- Filters & Search -->
-  <div class="flex flex-wrap items-center gap-3">
-    <input id="search-input" type="text" placeholder="Search title, company, location..."
-      class="w-64" oninput="filterJobs()"/>
-    <select id="status-filter" onchange="filterJobs()">
-      <option value="all">All Statuses</option>
-      <option value="qualified">Qualified</option>
-      <option value="applied">Applied</option>
-      <option value="manual_required">Manual Required</option>
-      <option value="pending">Pending</option>
-      <option value="skipped">Skipped</option>
-      <option value="rejected">Rejected</option>
-    </select>
-    <select id="source-filter" onchange="filterJobs()">
-      <option value="all">All Sources</option>
-      <option value="linkedin">LinkedIn</option>
-      <option value="indeed">Indeed</option>
-      <option value="remotive">Remotive</option>
-      <option value="jobicy">Jobicy</option>
-    </select>
-    <button onclick="loadJobs()" class="btn-ghost flex items-center gap-1">
-      <i data-lucide="refresh-cw" class="w-3 h-3"></i> Refresh
-    </button>
-    <span id="job-count" class="text-xs text-gray-500 ml-auto"></span>
-  </div>
+  <!-- ══════════════════ SECTION 1: JOBS ══════════════════ -->
+  <section id="sec-jobs" class="active">
 
-  <!-- Jobs Table -->
-  <div class="card overflow-hidden">
-    <div class="overflow-x-auto">
-      <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b border-gray-800 text-left text-xs text-gray-500 uppercase tracking-wide">
-            <th class="px-4 py-3 font-medium">Job Title</th>
-            <th class="px-4 py-3 font-medium">Company</th>
-            <th class="px-4 py-3 font-medium">Location</th>
-            <th class="px-4 py-3 font-medium">Source</th>
-            <th class="px-4 py-3 font-medium cursor-pointer" onclick="sortByScore()">
-              Score <i data-lucide="chevrons-up-down" class="w-3 h-3 inline"></i>
-            </th>
-            <th class="px-4 py-3 font-medium">Status</th>
-            <th class="px-4 py-3 font-medium">Found</th>
-            <th class="px-4 py-3 font-medium">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="jobs-tbody">
-          <tr>
-            <td colspan="8" class="text-center py-12 text-gray-600">
-              <i data-lucide="loader" class="w-6 h-6 mx-auto mb-2 animate-spin"></i>
-              <p>Loading jobs...</p>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <!-- Scrape Keywords Panel -->
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="toggleKeywords()">
+        <div style="font-weight:700;font-size:0.95rem">🔍 Scrape Keywords</div>
+        <span id="kw-toggle-icon" style="color:var(--muted);font-size:0.8rem">▼ expand</span>
+      </div>
+      <div id="kw-panel" style="display:none;margin-top:14px">
+        <p style="font-size:0.78rem;color:var(--muted);margin-bottom:10px">
+          The pipeline scrapes LinkedIn, Indeed, and Simplify for these keywords. Add or remove to control what jobs get pulled.
+        </p>
+        <div id="kw-chips" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
+        <div style="display:flex;gap:8px">
+          <input type="text" id="kw-input" placeholder="e.g. Software Engineer Intern" style="flex:1"
+            onkeydown="if(event.key==='Enter') addKeyword()"/>
+          <button class="btn btn-primary btn-sm" onclick="addKeyword()">+ Add</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px">
+            <label style="font-size:0.8rem;color:var(--muted);white-space:nowrap">Min Match Score</label>
+            <input type="number" id="kw-min-score" min="0" max="100" value="60"
+              style="width:70px;text-align:center" oninput="markUnsaved()"/>
+            <span style="font-size:0.75rem;color:var(--muted)">/100</span>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="saveKeywords()">💾 Save & Apply</button>
+          <span id="kw-save-status" style="font-size:0.78rem;color:var(--muted);align-self:center"></span>
+        </div>
+      </div>
     </div>
-  </div>
-</div>
 
-<!-- Pipeline Modal -->
-<div id="pipeline-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
-  <div class="card w-full max-w-2xl flex flex-col" style="max-height:85vh">
-    <div class="flex items-center justify-between p-5 border-b border-gray-800">
-      <h2 class="font-semibold text-white">Run Pipeline</h2>
-      <button onclick="closePipelineModal()" class="text-gray-500 hover:text-white">
-        <i data-lucide="x" class="w-5 h-5"></i>
+    <div style="display:flex;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+      <div class="stat-card" style="flex:1;min-width:120px;padding:12px 16px">
+        <div class="stat-val" id="js-total" style="font-size:1.4rem">—</div>
+        <div class="stat-lbl">Jobs Scraped</div>
+      </div>
+      <div class="stat-card" style="flex:1;min-width:120px;padding:12px 16px">
+        <div class="stat-val" id="js-qualified" style="font-size:1.4rem;color:var(--blue)">—</div>
+        <div class="stat-lbl">Qualified</div>
+      </div>
+      <div class="stat-card" style="flex:1;min-width:120px;padding:12px 16px">
+        <div class="stat-val" id="js-applied" style="font-size:1.4rem;color:var(--green)">—</div>
+        <div class="stat-lbl">Applied</div>
+      </div>
+      <div class="stat-card" style="flex:1;min-width:120px;padding:12px 16px">
+        <div class="stat-val" id="js-skipped" style="font-size:1.4rem;color:var(--muted)">—</div>
+        <div class="stat-lbl">Skipped</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <input type="text" id="jobs-search" placeholder="Search title, company, location…" oninput="filterJobs()" style="flex:2;min-width:200px"/>
+        <select id="jobs-status" onchange="filterJobs()">
+          <option value="all">All Statuses</option>
+          <option value="qualified" selected>Qualified</option>
+          <option value="applied">Applied</option>
+          <option value="pending">Pending</option>
+          <option value="manual_required">Manual Required</option>
+          <option value="skipped">Skipped</option>
+        </select>
+        <select id="jobs-source" onchange="filterJobs()">
+          <option value="all">All Sources</option>
+          <option value="linkedin">LinkedIn</option>
+          <option value="indeed">Indeed</option>
+          <option value="simplify">Simplify</option>
+          <option value="jsearch">JSearch</option>
+          <option value="remotive">Remotive</option>
+          <option value="jobicy">Jobicy</option>
+        </select>
+        <select id="jobs-score" onchange="filterJobs()">
+          <option value="0">Any Score</option>
+          <option value="50">50+</option>
+          <option value="60">60+</option>
+          <option value="70">70+</option>
+          <option value="80">80+</option>
+        </select>
+        <select id="jobs-date" onchange="filterJobs()">
+          <option value="all">Any Date</option>
+          <option value="1">Last 24h</option>
+          <option value="7">Last Week</option>
+          <option value="30">Last Month</option>
+        </select>
+        <select id="jobs-resume" onchange="filterJobs()">
+          <option value="all">All Jobs</option>
+          <option value="yes">Has Resume</option>
+          <option value="no">No Resume Yet</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="resetFilters()">✕ Reset</button>
+        <button class="btn btn-ghost btn-sm" onclick="loadJobs()">↻ Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th onclick="sortBy('company')"  style="cursor:pointer;user-select:none">Company <span id="sort-company"></span></th>
+              <th onclick="sortBy('title')"    style="cursor:pointer;user-select:none">Job Title <span id="sort-title"></span></th>
+              <th>Location</th>
+              <th onclick="sortBy('match_score')" style="cursor:pointer;user-select:none">Score <span id="sort-match_score"></span></th>
+              <th>Source</th>
+              <th onclick="sortBy('status')"   style="cursor:pointer;user-select:none">Status <span id="sort-status"></span></th>
+              <th onclick="sortBy('date_posted_iso')" style="cursor:pointer;user-select:none">Posted <span id="sort-date_posted_iso"></span></th>
+              <th>Update</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-body">
+            <tr class="empty-row"><td colspan="8">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <!-- Pagination -->
+      <div id="pagination" style="display:flex;align-items:center;justify-content:space-between;padding:12px 4px 0;flex-wrap:wrap;gap:8px">
+        <span id="page-info" style="font-size:0.8rem;color:var(--muted)"></span>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-ghost btn-sm" id="pg-prev" onclick="goPage(-1)">← Prev</button>
+          <span id="pg-pages" style="display:flex;gap:4px"></span>
+          <button class="btn btn-ghost btn-sm" id="pg-next" onclick="goPage(1)">Next →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ══════════════════ SECTION 3: SETTINGS ══════════════════ -->
+  <section id="sec-settings">
+
+    <!-- AI Provider -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="section-title">AI Provider</div>
+      <p style="font-size:0.82rem;color:var(--muted);margin-bottom:14px">
+        Bring your own free API keys. Keys are encrypted and stored per-account — never shared.
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div>
+          <label class="keys-label">Provider</label>
+          <select id="k-ai-provider" class="keys-input">
+            <option value="groq">Groq (llama-3.3-70b) — free, fast</option>
+            <option value="gemini">Gemini 2.0 Flash — free</option>
+          </select>
+        </div>
+        <div></div>
+        <div>
+          <label class="keys-label">Groq API Key
+            <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color:var(--accent);font-weight:400;margin-left:6px;font-size:0.75rem">Get free key ↗</a>
+          </label>
+          <input type="password" id="k-groq" class="keys-input" placeholder="gsk_…  (leave blank to keep current)"/>
+          <span id="k-groq-badge" class="key-badge"></span>
+        </div>
+        <div>
+          <label class="keys-label">Gemini API Key
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener" style="color:var(--accent);font-weight:400;margin-left:6px;font-size:0.75rem">Get free key ↗</a>
+          </label>
+          <input type="password" id="k-gemini" class="keys-input" placeholder="AIza…  (leave blank to keep current)"/>
+          <span id="k-gemini-badge" class="key-badge"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Email Credentials -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="section-title">Email Credentials</div>
+      <p style="font-size:0.82rem;color:var(--muted);margin-bottom:14px">
+        Used for cold outreach. Gmail users: create an
+        <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener" style="color:var(--accent)">App Password ↗</a>
+        (not your regular password).
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+        <div>
+          <label class="keys-label">Sender Email</label>
+          <input type="email" id="k-email-sender" class="keys-input" placeholder="you@gmail.com"/>
+        </div>
+        <div>
+          <label class="keys-label">App Password
+            <span id="k-email-password-badge" class="key-badge"></span>
+          </label>
+          <input type="password" id="k-email-password" class="keys-input" placeholder="xxxx xxxx xxxx xxxx  (leave blank to keep current)"/>
+        </div>
+        <div>
+          <label class="keys-label">SMTP Host</label>
+          <input type="text" id="k-smtp-host" class="keys-input" placeholder="smtp.gmail.com"/>
+        </div>
+        <div>
+          <label class="keys-label">SMTP Port</label>
+          <input type="number" id="k-smtp-port" class="keys-input" placeholder="587"/>
+        </div>
+      </div>
+    </div>
+
+    <!-- Third-party (email finder) -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="section-title">Email Finder APIs <span style="font-size:0.75rem;font-weight:400;color:var(--muted)">(optional — improves cold outreach hit rate)</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px">
+        <div>
+          <label class="keys-label">Hunter.io Key — 25 free searches/month
+            <a href="https://hunter.io/api-keys" target="_blank" rel="noopener" style="color:var(--accent);font-weight:400;margin-left:6px;font-size:0.75rem">Get key ↗</a>
+          </label>
+          <input type="password" id="k-hunter" class="keys-input" placeholder="leave blank to keep current"/>
+          <span id="k-hunter-badge" class="key-badge"></span>
+        </div>
+        <div>
+          <label class="keys-label">RapidAPI Key</label>
+          <input type="password" id="k-rapidapi" class="keys-input" placeholder="leave blank to keep current"/>
+          <span id="k-rapidapi-badge" class="key-badge"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Save button -->
+    <div style="display:flex;align-items:center;gap:14px">
+      <button class="btn btn-primary" onclick="saveApiKeys()">Save Keys</button>
+      <span id="keys-save-status" style="font-size:0.82rem;color:var(--muted)"></span>
+    </div>
+
+    <!-- Pipeline keywords (existing) -->
+    <div style="margin-top:28px;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:10px">
+      Pipeline Settings
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="toggleKeywords()">
+        <div class="section-title" style="margin:0">Search Keywords</div>
+        <span id="kw-toggle-icon" style="font-size:0.78rem;color:var(--accent)">▼ expand</span>
+      </div>
+      <div id="kw-panel" style="display:none;margin-top:14px">
+        <div id="kw-chips" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <input id="kw-input" class="keys-input" style="flex:1" placeholder="Add keyword…"
+            onkeydown="if(event.key==='Enter'){addKeyword();event.preventDefault()}"/>
+          <button class="btn btn-ghost btn-sm" onclick="addKeyword()">Add</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+          <label class="keys-label" style="margin:0;white-space:nowrap">Min match score</label>
+          <input type="number" id="kw-min-score" class="keys-input" style="width:80px" min="0" max="100" oninput="markUnsaved()"/>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <button class="btn btn-primary btn-sm" onclick="saveKeywords()">Save Pipeline Settings</button>
+          <span id="kw-save-status" style="font-size:0.8rem;color:var(--muted)"></span>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ══════════════════ SECTION 4: PIPELINE ══════════════════ -->
+  <section id="sec-pipeline">
+    <div class="card" style="margin-bottom:14px">
+      <div class="section-title">Scheduler</div>
+      <div class="ctrl-row">
+        <span class="sched-status sched-off" id="sched-badge">● Stopped</span>
+        <button class="btn btn-primary btn-sm" onclick="startScheduler()">▶ Start</button>
+        <button class="btn btn-ghost  btn-sm" onclick="stopScheduler()">■ Stop</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="section-title">Run Pipeline Now</div>
+      <div class="mode-row" id="mode-row">
+        <button class="mode-btn selected" onclick="selectMode('discover',this)">Discover Only</button>
+        <button class="mode-btn"          onclick="selectMode('tailor',  this)">Tailor Only</button>
+        <button class="mode-btn"          onclick="selectMode('full',    this)">Full Pipeline</button>
+        <button class="mode-btn"          onclick="selectMode('report',  this)">Report Only</button>
+      </div>
+      <div class="ctrl-row">
+        <button class="btn btn-primary" id="run-btn" onclick="runPipeline()">▶ Run</button>
+        <button class="btn btn-ghost btn-sm" id="stop-btn" onclick="stopPipeline()" style="display:none">■ Stop</button>
+        <span id="run-status" style="font-size:0.82rem;color:var(--muted)"></span>
+      </div>
+      <div class="pipeline-log" id="pipeline-log"></div>
+    </div>
+    <div style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:10px">Summary</div>
+    <div class="pipeline-grid">
+      <div class="stat-card"><div class="stat-val" id="ps-today">—</div><div class="stat-lbl">Applied Today</div></div>
+      <div class="stat-card"><div class="stat-val" id="ps-applied">—</div><div class="stat-lbl">Total Applied</div></div>
+      <div class="stat-card"><div class="stat-val" id="ps-interview" style="color:var(--green)">—</div><div class="stat-lbl">Interviews</div></div>
+      <div class="stat-card"><div class="stat-val" id="ps-offer" style="color:var(--purple)">—</div><div class="stat-lbl">Offers</div></div>
+      <div class="stat-card"><div class="stat-val" id="ps-rejected" style="color:var(--red)">—</div><div class="stat-lbl">Rejected</div></div>
+      <div class="stat-card"><div class="stat-val" id="ps-no_response" style="color:var(--muted)">—</div><div class="stat-lbl">No Response</div></div>
+    </div>
+  </section>
+
+
+</main>
+
+<!-- ══════════════════ JOB DETAIL MODAL ══════════════════ -->
+<div class="modal-backdrop" id="modal-backdrop" onclick="closeModal(event)">
+  <div class="modal" id="modal-box">
+    <button class="modal-close" onclick="closeModalDirect()">✕</button>
+
+    <div class="modal-title" id="m-title">—</div>
+    <div class="modal-subtitle" id="m-subtitle">—</div>
+    <div class="modal-meta" id="m-meta"></div>
+
+    <!-- OPT flag reason -->
+    <div id="m-opt-flag" style="display:none;margin-bottom:12px;padding:8px 12px;border-radius:8px;background:rgba(248,113,113,0.08);border:1px solid rgba(248,113,113,0.25);font-size:0.8rem;color:var(--red)"></div>
+
+    <!-- Score breakdown -->
+    <div id="m-score-section" style="display:none;margin-bottom:14px">
+      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:8px">Score Breakdown</div>
+      <div id="m-score-grid" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+    </div>
+
+    <!-- Actions -->
+    <div class="action-row">
+      <button class="btn btn-primary" id="m-tailor-btn" onclick="tailorJob()">
+        <span class="spinner" id="m-tailor-spinner" style="display:none"></span>
+        Tailor Resume + Cover Letter
       </button>
-    </div>
-    <div class="p-5 flex flex-col gap-4 overflow-y-auto flex-1">
-
-      <!-- Mode selector -->
-      <div id="mode-selector" class="grid grid-cols-2 gap-3">
-        <button onclick="selectMode('discover')" data-mode="discover"
-          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
-          <div class="flex items-center gap-2 mb-2">
-            <i data-lucide="search" class="w-4 h-4 text-indigo-400"></i>
-            <span class="font-medium text-white text-sm">Discover Only</span>
-          </div>
-          <p class="text-xs text-gray-500">Find and score new jobs from LinkedIn & Indeed. No applications sent.</p>
-        </button>
-        <button onclick="selectMode('tailor')" data-mode="tailor"
-          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
-          <div class="flex items-center gap-2 mb-2">
-            <i data-lucide="file-text" class="w-4 h-4 text-purple-400"></i>
-            <span class="font-medium text-white text-sm">Discover + Tailor</span>
-          </div>
-          <p class="text-xs text-gray-500">Find jobs and generate tailored resumes & cover letters. No apply.</p>
-        </button>
-        <button onclick="selectMode('full')" data-mode="full"
-          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
-          <div class="flex items-center gap-2 mb-2">
-            <i data-lucide="send" class="w-4 h-4 text-green-400"></i>
-            <span class="font-medium text-white text-sm">Full Pipeline</span>
-          </div>
-          <p class="text-xs text-gray-500">Discover → Score → Tailor → Auto-apply on LinkedIn & Indeed Easy Apply.</p>
-        </button>
-        <button onclick="selectMode('report')" data-mode="report"
-          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
-          <div class="flex items-center gap-2 mb-2">
-            <i data-lucide="bar-chart-2" class="w-4 h-4 text-yellow-400"></i>
-            <span class="font-medium text-white text-sm">Generate Report</span>
-          </div>
-          <p class="text-xs text-gray-500">Create today's Markdown report and send email summary.</p>
-        </button>
-        <button onclick="selectMode('outreach')" data-mode="outreach"
-          class="mode-btn card p-4 text-left border-2 border-transparent hover:border-indigo-500 transition-all">
-          <div class="flex items-center gap-2 mb-2">
-            <i data-lucide="mail" class="w-4 h-4 text-sky-400"></i>
-            <span class="font-medium text-white text-sm">Bulk Email Outreach</span>
-          </div>
-          <p class="text-xs text-gray-500">Send cold emails to top 20 qualified jobs. Finds HR emails + attaches tailored resume.</p>
-        </button>
-      </div>
-
-      <!-- Log output -->
-      <div id="log-container" class="hidden flex flex-col gap-0">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-xs text-gray-500 font-mono">Live output</span>
-          <button onclick="clearLogs()" class="text-xs text-gray-600 hover:text-gray-400">Clear</button>
-        </div>
-        <div id="log-output"
-          class="bg-black rounded-lg p-3 overflow-y-auto text-xs font-mono"
-          style="height:280px; min-height:280px">
-        </div>
-      </div>
-    </div>
-    <div class="p-5 border-t border-gray-800 flex items-center justify-between">
-      <span id="pipeline-status-text" class="text-xs text-gray-500"></span>
-      <div class="flex gap-2">
-        <button onclick="closePipelineModal()" class="btn-ghost">Close</button>
-        <button id="run-btn" onclick="startPipeline()" class="btn-primary flex items-center gap-2" disabled>
-          <i data-lucide="play" class="w-4 h-4"></i> Start
-        </button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Settings Modal -->
-<div id="settings-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
-  <div class="card w-full max-w-2xl flex flex-col" style="max-height:90vh">
-    <div class="flex items-center justify-between p-5 border-b border-gray-800">
-      <div class="flex items-center gap-2">
-        <i data-lucide="settings" class="w-4 h-4 text-indigo-400"></i>
-        <h2 class="font-semibold text-white">Search Settings</h2>
-      </div>
-      <button onclick="closeSettings()" class="text-gray-500 hover:text-white">
-        <i data-lucide="x" class="w-5 h-5"></i>
+      <button class="btn btn-ghost" id="m-email-btn" onclick="previewEmail()">
+        <span class="spinner spinner-dark" id="m-email-spinner" style="display:none"></span>
+        Find Email &amp; Preview Outreach
       </button>
+      <a class="btn btn-ghost btn-sm" id="m-job-link" href="#" target="_blank" rel="noopener">View Job ↗</a>
     </div>
 
-    <div class="p-5 overflow-y-auto flex-1 flex flex-col gap-6 text-sm">
-
-      <!-- Roles to search -->
-      <div>
-        <div class="flex items-center justify-between mb-2">
-          <p class="text-xs text-gray-500 uppercase tracking-wide font-medium">Job Roles to Search</p>
-          <span class="text-xs text-gray-600">Click × to remove · Type + Enter to add</span>
-        </div>
-        <div id="keywords-tags" class="flex flex-wrap gap-2 p-3 rounded-lg bg-black border border-gray-800 min-h-12 mb-2"></div>
-        <div class="flex gap-2">
-          <input id="keyword-input" type="text" placeholder="Add a role, e.g. React Native Developer"
-            class="flex-1" onkeydown="if(event.key==='Enter') addKeyword()"/>
-          <button onclick="addKeyword()" class="btn-ghost text-xs px-4">Add</button>
-        </div>
+    <!-- Downloads (shown after tailoring) -->
+    <div class="modal-section" id="m-downloads" style="display:none">
+      <div class="modal-section-title">Downloads</div>
+      <div class="dl-row">
+        <a class="btn btn-ghost btn-sm" id="dl-resume-pdf"  href="#">Resume PDF</a>
+        <a class="btn btn-ghost btn-sm" id="dl-resume-docx" href="#">Resume DOCX</a>
+        <a class="btn btn-ghost btn-sm" id="dl-cover-pdf"   href="#">Cover Letter PDF</a>
+        <a class="btn btn-ghost btn-sm" id="dl-cover-docx"  href="#">Cover Letter DOCX</a>
       </div>
-
-      <!-- Excluded seniority -->
-      <div>
-        <div class="flex items-center justify-between mb-2">
-          <p class="text-xs text-gray-500 uppercase tracking-wide font-medium">Exclude These Seniority Signals</p>
-          <span class="text-xs text-gray-600">Jobs containing these words are skipped</span>
-        </div>
-        <div id="excluded-tags" class="flex flex-wrap gap-2 p-3 rounded-lg bg-black border border-red-900 min-h-10 mb-2"></div>
-        <div class="flex gap-2">
-          <input id="excluded-input" type="text" placeholder='e.g. "senior" or "5+ years"'
-            class="flex-1" onkeydown="if(event.key==='Enter') addExcluded()"/>
-          <button onclick="addExcluded()" class="btn-ghost text-xs px-4">Add</button>
-        </div>
-      </div>
-
-      <!-- Preferred seniority -->
-      <div>
-        <div class="flex items-center justify-between mb-2">
-          <p class="text-xs text-gray-500 uppercase tracking-wide font-medium">Preferred Seniority Signals</p>
-          <span class="text-xs text-gray-600">Jobs containing these get a score boost</span>
-        </div>
-        <div id="preferred-tags" class="flex flex-wrap gap-2 p-3 rounded-lg bg-black border border-green-900 min-h-10 mb-2"></div>
-        <div class="flex gap-2">
-          <input id="preferred-input" type="text" placeholder='e.g. "entry level" or "intern"'
-            class="flex-1" onkeydown="if(event.key==='Enter') addPreferred()"/>
-          <button onclick="addPreferred()" class="btn-ghost text-xs px-4">Add</button>
-        </div>
-      </div>
-
-      <!-- Min score -->
-      <div>
-        <p class="text-xs text-gray-500 uppercase tracking-wide font-medium mb-3">Minimum Match Score to Qualify</p>
-        <div class="flex items-center gap-4">
-          <input type="range" id="score-slider" min="30" max="90" step="5"
-            oninput="document.getElementById('score-val').textContent=this.value"
-            class="flex-1 accent-indigo-500" style="background:transparent;border:none;padding:0"/>
-          <span class="font-mono font-bold text-indigo-400 text-lg w-10 text-right" id="score-val">60</span>
-          <span class="text-gray-500 text-xs">/ 100</span>
-        </div>
-        <p class="text-xs text-gray-600 mt-1">Raise this to be more selective · Lower it to see more jobs</p>
-      </div>
-
     </div>
 
-    <div class="p-5 border-t border-gray-800 flex items-center justify-between">
-      <p class="text-xs text-gray-600">Changes take effect on next pipeline run</p>
-      <div class="flex gap-2">
-        <button onclick="closeSettings()" class="btn-ghost">Cancel</button>
-        <button onclick="saveSettings()" class="btn-primary flex items-center gap-2">
-          <i data-lucide="save" class="w-4 h-4"></i> Save Settings
+    <!-- Email preview -->
+    <div class="email-preview" id="email-preview">
+      <div class="modal-section-title">Cold Email Preview</div>
+      <div class="email-field">
+        <label>To</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="email" id="ep-to-input" placeholder="email@company.com"
+            style="flex:1;font-size:0.85rem" oninput="_emailData && (_emailData.to = this.value)"/>
+          <span id="ep-found-badge" style="font-size:0.72rem;color:var(--muted);white-space:nowrap"></span>
+        </div>
+      </div>
+      <div class="email-field">
+        <label>Subject</label>
+        <div class="val" id="ep-subject">—</div>
+      </div>
+      <div class="email-field">
+        <label>Body</label>
+        <div class="email-body-text" id="ep-body"></div>
+      </div>
+      <div class="email-send-row">
+        <button class="btn btn-success btn-sm" onclick="sendEmail()">
+          <span class="spinner" id="m-send-spinner" style="display:none"></span>
+          Send Email
         </button>
+        <span id="ep-status" style="font-size:0.8rem;color:var(--muted)"></span>
       </div>
     </div>
-  </div>
-</div>
 
-<!-- Email Preview Modal -->
-<div id="email-preview-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
-  <div class="card w-full max-w-2xl flex flex-col" style="max-height:90vh">
-    <div class="flex items-center justify-between p-5 border-b border-gray-800">
-      <div class="flex items-center gap-2">
-        <i data-lucide="mail" class="w-4 h-4 text-sky-400"></i>
-        <h2 class="font-semibold text-white">Email Preview — Review Before Sending</h2>
-      </div>
-      <button onclick="closeEmailPreview()" class="text-gray-500 hover:text-white">
-        <i data-lucide="x" class="w-5 h-5"></i>
-      </button>
+    <!-- Activity log -->
+    <div class="modal-section" id="m-log-section">
+      <div class="modal-section-title">Activity Log</div>
+      <div class="log-panel" id="m-log"></div>
     </div>
-
-    <!-- Loading state -->
-    <div id="email-preview-loading" class="p-10 flex flex-col items-center gap-3 text-gray-400">
-      <span class="spinner" style="width:28px;height:28px;border-width:3px"></span>
-      <p class="text-sm" id="email-preview-loading-text">Finding HR email & writing cold email with AI...</p>
-    </div>
-
-    <!-- Preview content -->
-    <div id="email-preview-content" class="hidden p-5 overflow-y-auto flex-1 flex flex-col gap-4 text-sm">
-
-      <!-- To / Contact -->
-      <div class="rounded-lg p-4 flex flex-col gap-3" style="background:#0f172a; border:1px solid #1e3a5f">
-        <div class="flex items-center gap-3">
-          <span class="text-xs text-sky-400 font-medium w-16 shrink-0">TO</span>
-          <span id="preview-to-email" class="font-mono text-sky-300 font-medium"></span>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="text-xs text-gray-500 font-medium w-16 shrink-0">CONTACT</span>
-          <span id="preview-contact-name" class="text-gray-300"></span>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="text-xs text-gray-500 font-medium w-16 shrink-0">SUBJECT</span>
-          <input id="preview-subject" type="text"
-            class="flex-1 text-sm font-medium text-white"
-            style="background:#12151f; border:1px solid #2d3148; border-radius:6px; padding:6px 10px"/>
-        </div>
-        <div class="flex items-center gap-3">
-          <span class="text-xs text-gray-500 font-medium w-16 shrink-0">RESUME</span>
-          <span id="preview-resume-status" class="text-xs"></span>
-        </div>
-      </div>
-
-      <!-- Email body — editable -->
-      <div>
-        <div class="flex items-center justify-between mb-2">
-          <p class="text-xs text-gray-500 uppercase tracking-wide">Email Body <span class="text-gray-600 normal-case">(you can edit before sending)</span></p>
-        </div>
-        <textarea id="preview-body"
-          class="w-full text-sm leading-relaxed"
-          style="background:#12151f; border:1px solid #2d3148; border-radius:8px; padding:14px; min-height:280px; resize:vertical; color:#e2e8f0; outline:none; font-family:system-ui"></textarea>
-      </div>
-
-    </div>
-
-    <!-- Error state -->
-    <div id="email-preview-error" class="hidden p-8 flex flex-col items-center gap-3 text-center">
-      <i data-lucide="alert-circle" class="w-8 h-8 text-red-400"></i>
-      <p class="text-red-400 font-medium" id="email-preview-error-text"></p>
-      <p class="text-xs text-gray-500">Try a job that has a clearer company website, or send manually.</p>
-    </div>
-
-    <div id="email-preview-footer" class="hidden p-5 border-t border-gray-800 flex items-center justify-between">
-      <div class="flex items-center gap-2 text-xs text-gray-500">
-        <i data-lucide="edit-3" class="w-3 h-3"></i>
-        Edit the subject or body above before sending
-      </div>
-      <div class="flex gap-2">
-        <button onclick="closeEmailPreview()" class="btn-ghost">Cancel</button>
-        <button id="confirm-send-btn" onclick="confirmSendEmail()"
-          class="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium text-white"
-          style="background:#0ea5e9">
-          <i data-lucide="send" class="w-4 h-4"></i> Send Email
-        </button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Job Detail Modal -->
-<div id="detail-modal" class="hidden fixed inset-0 modal-bg z-50 flex items-center justify-center p-4">
-  <div class="card w-full max-w-xl flex flex-col" style="max-height:85vh">
-    <div class="flex items-center justify-between p-5 border-b border-gray-800">
-      <h2 class="font-semibold text-white" id="detail-title">Job Detail</h2>
-      <button onclick="closeDetailModal()" class="text-gray-500 hover:text-white">
-        <i data-lucide="x" class="w-5 h-5"></i>
-      </button>
-    </div>
-    <div id="detail-body" class="p-5 overflow-y-auto flex-1 flex flex-col gap-4 text-sm"></div>
   </div>
 </div>
 
 <script>
-let allJobs = [];
-let selectedMode = null;
-let scoreSort = -1; // -1 = desc
+// ── Supabase Auth ─────────────────────────────────────────────────────────────
+// Set these to your Supabase project values (Settings → API)
+const SUPABASE_URL      = 'https://craayjftrhzjcmalksex.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_tiqEH53X-IVw5A0BcKGy0A_9IuVO95k';
 
-// ── Init ──────────────────────────────────────────────────────────────────────
-document.addEventListener("DOMContentLoaded", () => {
-  lucide.createIcons();
-  loadStats();
-  loadJobs();
-  pollPipelineStatus();
-});
+const _supabase = (SUPABASE_URL && SUPABASE_ANON_KEY)
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
 
-// ── Stats ─────────────────────────────────────────────────────────────────────
-async function loadStats() {
-  const r = await fetch("/api/stats");
-  const s = await r.json();
-  document.getElementById("stat-total").textContent = s.total;
-  document.getElementById("stat-qualified").textContent = s.qualified;
-  document.getElementById("stat-applied").textContent = s.applied;
-  document.getElementById("stat-manual").textContent = s.manual_required;
-  document.getElementById("stat-skipped").textContent = s.skipped;
-  document.getElementById("stat-pending").textContent = s.pending;
-}
+let _authToken = null;  // current JWT, refreshed on session change
+let _authMode  = 'login';
 
-// ── Jobs Table ────────────────────────────────────────────────────────────────
-async function loadJobs() {
-  const r = await fetch("/api/jobs");
-  allJobs = await r.json();
-  renderJobs(allJobs);
-}
-
-function filterJobs() {
-  const search = document.getElementById("search-input").value.toLowerCase();
-  const status = document.getElementById("status-filter").value;
-  const source = document.getElementById("source-filter").value;
-
-  let filtered = allJobs;
-  if (status !== "all") filtered = filtered.filter(j => j.status === status);
-  if (source !== "all") filtered = filtered.filter(j => (j.source || "").startsWith(source));
-  if (search) filtered = filtered.filter(j =>
-    j.title.toLowerCase().includes(search) ||
-    j.company.toLowerCase().includes(search) ||
-    j.location.toLowerCase().includes(search)
-  );
-  renderJobs(filtered);
-}
-
-function sortByScore() {
-  scoreSort *= -1;
-  allJobs.sort((a, b) => scoreSort * (b.match_score - a.match_score));
-  filterJobs();
-}
-
-function scoreClass(s) {
-  if (s >= 70) return "score-high";
-  if (s >= 50) return "score-medium";
-  return "score-low";
-}
-
-function badgeHtml(status) {
-  const label = status.replace("_", " ");
-  return `<span class="badge-${status} px-2 py-0.5 rounded-full text-xs font-medium capitalize">${label}</span>`;
-}
-
-function sourceHtml(source) {
-  const s = (source || "").split("/")[0];
-  const colors = { linkedin:"bg-blue-700", indeed:"bg-blue-600", remotive:"bg-purple-700",
-                   jobicy:"bg-green-700", jsearch:"bg-yellow-700" };
-  const cls = colors[s] || "bg-gray-700";
-  return `<span class="${cls} text-white px-2 py-0.5 rounded text-xs">${s}</span>`;
-}
-
-function renderJobs(jobs) {
-  const tbody = document.getElementById("jobs-tbody");
-  document.getElementById("job-count").textContent = `${jobs.length} job${jobs.length !== 1 ? "s" : ""}`;
-
-  if (!jobs.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="text-center py-12 text-gray-600">
-      <i data-lucide="inbox" class="w-6 h-6 mx-auto mb-2"></i>
-      <p>No jobs found. Run the pipeline to discover jobs.</p></td></tr>`;
-    lucide.createIcons();
+// Called once on page load — checks for an existing session.
+async function initAuth() {
+  if (!_supabase) {
+    // Supabase not configured: run in single-user dev mode (no auth).
+    _showApp();
     return;
   }
 
-  tbody.innerHTML = jobs.map(j => `
-    <tr class="border-b border-gray-800 cursor-pointer" onclick="openDetail('${j.job_id}')">
-      <td class="px-4 py-3">
-        <div class="font-medium text-white text-sm leading-tight">${escHtml(j.title)}</div>
-      </td>
-      <td class="px-4 py-3 text-gray-300 text-sm">${escHtml(j.company)}</td>
-      <td class="px-4 py-3 text-gray-400 text-xs">${escHtml(j.location)}</td>
-      <td class="px-4 py-3">${sourceHtml(j.source)}</td>
-      <td class="px-4 py-3">
-        <span class="font-mono font-bold text-sm ${scoreClass(j.match_score)}">${j.match_score || "—"}</span>
-      </td>
-      <td class="px-4 py-3">${badgeHtml(j.status)}</td>
-      <td class="px-4 py-3 text-gray-500 text-xs">${j.date_found}</td>
-      <td class="px-4 py-3">
-        <div class="flex items-center gap-2" onclick="event.stopPropagation()">
-          <a href="${escHtml(j.url)}" target="_blank"
-            class="text-indigo-400 hover:text-indigo-300 text-xs flex items-center gap-1">
-            <i data-lucide="external-link" class="w-3 h-3"></i>
-          </a>
-          ${j.has_resume ? `
-            <a href="/api/download/resume/${j.job_id}/pdf" class="text-green-500 hover:text-green-400" title="Download Resume PDF">
-              <i data-lucide="file-down" class="w-3 h-3"></i>
-            </a>` : ""}
-          ${j.has_cover_letter ? `
-            <a href="/api/download/cover/${j.job_id}/pdf" class="text-purple-400 hover:text-purple-300" title="Download Cover Letter PDF">
-              <i data-lucide="mail" class="w-3 h-3"></i>
-            </a>` : ""}
-        </div>
-      </td>
-    </tr>
-  `).join("");
-  lucide.createIcons();
-}
-
-// ── Job Detail Modal ──────────────────────────────────────────────────────────
-async function openDetail(jobId) {
-  const r = await fetch(`/api/job/${jobId}`);
-  const j = await r.json();
-
-  document.getElementById("detail-title").textContent = `${j.title} @ ${j.company}`;
-  const bd = document.getElementById("detail-body");
-
-  const scoreRows = j.score_breakdown
-    ? Object.entries(j.score_breakdown)
-        .filter(([k]) => k !== "total")
-        .map(([k, v]) => `<tr class="border-b border-gray-800">
-          <td class="py-1 text-gray-400 capitalize">${k.replace("_"," ")}</td>
-          <td class="py-1 font-mono text-right ${scoreClass(v.score)}">${v.score}</td>
-          <td class="py-1 text-gray-500 text-xs pl-3">${v.reason || (v.matched||[]).join(", ")}</td>
-        </tr>`).join("")
-    : "";
-
-  bd.innerHTML = `
-    <div class="flex flex-wrap gap-2 items-center">
-      ${badgeHtml(j.status)}
-      ${sourceHtml(j.source)}
-      <span class="text-xs text-gray-500">${j.location}</span>
-      <a href="${escHtml(j.url)}" target="_blank"
-        class="text-indigo-400 text-xs flex items-center gap-1 ml-auto hover:underline">
-        Open Job <i data-lucide="external-link" class="w-3 h-3"></i>
-      </a>
-    </div>
-
-    ${j.score_breakdown ? `
-    <div>
-      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Score Breakdown — ${j.match_score}/100</p>
-      <table class="w-full text-sm">${scoreRows}</table>
-    </div>` : ""}
-
-    ${j.skip_reason ? `<div class="bg-red-950 border border-red-800 rounded-lg p-3 text-xs text-red-300">
-      <strong>Skip reason:</strong> ${escHtml(j.skip_reason)}</div>` : ""}
-
-    <div>
-      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Update Status</p>
-      <div class="flex flex-wrap gap-2">
-        ${["applied","manual_required","qualified","rejected","pending"].map(s =>
-          `<button onclick="updateStatus('${j.job_id}','${s}')"
-            class="btn-ghost text-xs">${s.replace("_"," ")}</button>`
-        ).join("")}
-      </div>
-    </div>
-
-    <div>
-      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">AI Resume & Cover Letter</p>
-      <div class="flex flex-wrap gap-2 items-center">
-        <button onclick="tailorJob('${j.job_id}')" id="tailor-btn-${j.job_id}"
-          class="btn-primary text-xs flex items-center gap-2">
-          <i data-lucide="sparkles" class="w-3 h-3"></i>
-          ${j.has_resume ? "Re-Tailor Resume" : "Tailor Resume + Cover Letter"}
-        </button>
-        ${j.has_resume ? `
-          <a href="/api/download/resume/${j.job_id}/pdf" class="btn-ghost text-xs flex items-center gap-1">
-            <i data-lucide="file-text" class="w-3 h-3"></i> Resume PDF</a>
-          <a href="/api/download/resume/${j.job_id}/docx" class="btn-ghost text-xs flex items-center gap-1">
-            <i data-lucide="file-text" class="w-3 h-3"></i> Resume DOCX</a>` : ""}
-        ${j.has_cover_letter ? `
-          <a href="/api/download/cover/${j.job_id}/pdf" class="btn-ghost text-xs flex items-center gap-1">
-            <i data-lucide="mail" class="w-3 h-3"></i> Cover PDF</a>
-          <a href="/api/download/cover/${j.job_id}/docx" class="btn-ghost text-xs flex items-center gap-1">
-            <i data-lucide="mail" class="w-3 h-3"></i> Cover DOCX</a>` : ""}
-      </div>
-      <p class="text-xs text-gray-600 mt-2">Groq (Llama 3.3) will rewrite your resume into your exact LaTeX format, optimized for ATS. Cover letter generated too.</p>
-    </div>
-
-    <div>
-      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">📧 Cold Email Outreach</p>
-      <div class="flex flex-wrap gap-2 items-center">
-        <button onclick="sendOutreach('${j.job_id}')" id="outreach-btn-${j.job_id}"
-          class="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium text-white"
-          style="background:#0ea5e9">
-          <i data-lucide="send" class="w-3 h-3"></i> Find HR Email & Send Cold Email
-        </button>
-      </div>
-      <p class="text-xs text-gray-600 mt-2">Finds HR/Manager email → AI writes personalized cold email → sends with your resume attached. 100% free.</p>
-    </div>
-
-    ${j.logs && j.logs.length ? `
-    <div>
-      <p class="text-xs text-gray-500 uppercase tracking-wide mb-2">Activity Log</p>
-      <div class="flex flex-col gap-1">
-        ${j.logs.map(l => `
-          <div class="flex items-start gap-3 text-xs border-b border-gray-800 pb-1">
-            <span class="text-gray-600 font-mono w-16 shrink-0">${l.time}</span>
-            <span class="text-indigo-400 w-20 shrink-0 capitalize">${l.event}</span>
-            <span class="text-gray-400">${escHtml(l.detail)}</span>
-          </div>`).join("")}
-      </div>
-    </div>` : ""}
-  `;
-
-  document.getElementById("detail-modal").classList.remove("hidden");
-  lucide.createIcons();
-}
-
-function closeDetailModal() {
-  document.getElementById("detail-modal").classList.add("hidden");
-}
-
-async function updateStatus(jobId, status) {
-  await fetch(`/api/job/${jobId}/status`, {
-    method: "POST",
-    headers: {"Content-Type":"application/json"},
-    body: JSON.stringify({status})
-  });
-  closeDetailModal();
-  loadJobs();
-  loadStats();
-}
-
-// ── Pipeline Modal ────────────────────────────────────────────────────────────
-function openPipelineModal() {
-  document.getElementById("pipeline-modal").classList.remove("hidden");
-  document.getElementById("log-container").classList.add("hidden");
-  document.getElementById("mode-selector").classList.remove("hidden");
-  document.getElementById("pipeline-status-text").textContent = "Select a mode to begin";
-  document.getElementById("run-btn").disabled = true;
-  lucide.createIcons();
-}
-
-function closePipelineModal() {
-  document.getElementById("pipeline-modal").classList.add("hidden");
-  selectedMode = null;
-  document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("border-indigo-500","bg-indigo-950"));
-  document.getElementById("run-btn").disabled = true;
-}
-
-function selectMode(mode) {
-  selectedMode = mode;
-  document.querySelectorAll(".mode-btn").forEach(b => {
-    const active = b.dataset.mode === mode;
-    b.classList.toggle("border-indigo-500", active);
-    b.classList.toggle("bg-indigo-950", active);
-    b.classList.toggle("border-transparent", !active);
-  });
-  document.getElementById("run-btn").disabled = false;
-  document.getElementById("pipeline-status-text").textContent = `Mode: ${mode}`;
-}
-
-let sseSource = null;
-
-async function startPipeline() {
-  if (!selectedMode) return;
-
-  // Outreach uses its own endpoint
-  const url = selectedMode === "outreach" ? "/api/outreach/run" : "/api/pipeline/run";
-  const r = await fetch(url, {
-    method: "POST",
-    headers: {"Content-Type":"application/json"},
-    body: JSON.stringify({mode: selectedMode})
-  });
-  if (!r.ok) {
-    const e = await r.json();
-    alert(e.error || "Failed to start pipeline");
-    return;
+  const { data: { session } } = await _supabase.auth.getSession();
+  if (session) {
+    _onSession(session);
+  } else {
+    _showLogin();
   }
 
-  document.getElementById("log-container").classList.remove("hidden");
-  document.getElementById("log-output").innerHTML = "";
-  document.getElementById("run-btn").disabled = true;
-  document.getElementById("pipeline-status-text").textContent = "Running...";
-  document.getElementById("pipeline-indicator").classList.remove("hidden");
-  document.getElementById("pipeline-indicator").classList.add("flex");
-
-  if (sseSource) sseSource.close();
-  sseSource = new EventSource("/api/pipeline/logs");
-  sseSource.onmessage = (e) => {
-    const data = JSON.parse(e.data);
-    if (data.type === "ping" || data.type === "connected") return;
-    appendLog(data);
-    if (data.type === "done" || data.type === "error") {
-      sseSource.close();
-      document.getElementById("run-btn").disabled = false;
-      document.getElementById("pipeline-status-text").textContent =
-        data.type === "done" ? "✓ Pipeline complete" : "✗ Pipeline failed";
-      document.getElementById("pipeline-indicator").classList.add("hidden");
-      loadJobs();
-      loadStats();
-    }
-  };
-}
-
-function appendLog(data) {
-  const out = document.getElementById("log-output");
-  const div = document.createElement("div");
-  div.className = "log-line";
-  const msg = data.msg || "";
-  if (msg.includes("[ERROR]") || msg.includes("error") || msg.includes("Error"))
-    div.classList.add("log-error");
-  else if (msg.includes("[WARNING]") || msg.includes("SKIP"))
-    div.classList.add("log-warn");
-  else if (data.type === "done")
-    div.classList.add("log-done");
-  else
-    div.classList.add("log-info");
-  div.textContent = msg;
-  out.appendChild(div);
-  out.scrollTop = out.scrollHeight;
-}
-
-function clearLogs() {
-  document.getElementById("log-output").innerHTML = "";
-}
-
-// ── Pipeline polling ──────────────────────────────────────────────────────────
-function pollPipelineStatus() {
-  setInterval(async () => {
-    const r = await fetch("/api/pipeline/status");
-    const s = await r.json();
-    const ind = document.getElementById("pipeline-indicator");
-    if (s.running) {
-      ind.classList.remove("hidden");
-      ind.classList.add("flex");
+  // Keep token fresh on session changes (refresh, sign-in, sign-out).
+  _supabase.auth.onAuthStateChange((_event, session) => {
+    if (session) {
+      _onSession(session);
     } else {
-      ind.classList.add("hidden");
-      ind.classList.remove("flex");
+      _authToken = null;
+      _showLogin();
     }
-  }, 5000);
+  });
 }
 
-// ── utils ─────────────────────────────────────────────────────────────────────
-function escHtml(s) {
-  return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+function _onSession(session) {
+  _authToken = session.access_token;
+  const email = session.user?.email || '';
+  document.getElementById('header-email').textContent = email;
+  document.getElementById('signout-btn').style.display = 'inline-flex';
+  _showApp();
 }
 
-// ── Tailor single job ─────────────────────────────────────────────────────────
-async function tailorJob(jobId) {
-  const btn = document.getElementById(`tailor-btn-${jobId}`);
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `<span class="spinner"></span> Tailoring...`;
-  }
+function _showLogin() {
+  document.getElementById('login-screen').classList.add('visible');
+}
 
-  // Open pipeline log panel so user sees progress
-  document.getElementById("pipeline-modal").classList.remove("hidden");
-  document.getElementById("log-container").classList.remove("hidden");
-  document.getElementById("log-output").innerHTML = "";
-  document.getElementById("pipeline-status-text").textContent = "Tailoring resume with Claude...";
-  document.getElementById("mode-selector").classList.add("hidden");
+function _showApp() {
+  document.getElementById('login-screen').classList.remove('visible');
+  loadJobs();
+}
 
-  const r = await fetch(`/api/job/${jobId}/tailor`, { method: "POST" });
-  if (!r.ok) {
-    showToast("Failed to start tailoring");
-    if (btn) { btn.disabled = false; btn.innerHTML = `<i data-lucide="sparkles" class="w-3 h-3"></i> Tailor Resume`; }
+function switchAuthTab(mode, btn) {
+  _authMode = mode;
+  document.querySelectorAll('.login-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
+  document.getElementById('auth-msg').textContent = '';
+}
+
+async function submitAuth() {
+  const email    = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const btn      = document.getElementById('auth-submit-btn');
+  const msg      = document.getElementById('auth-msg');
+
+  if (!email || !password) {
+    msg.textContent = 'Please enter your email and password.';
+    msg.className   = 'login-msg error';
     return;
   }
 
-  if (sseSource) sseSource.close();
-  sseSource = new EventSource("/api/pipeline/logs");
-  sseSource.onmessage = (e) => {
-    const data = JSON.parse(e.data);
-    if (data.type === "ping" || data.type === "connected") return;
-    appendLog(data);
-    if (data.type === "done" || data.type === "error") {
-      sseSource.close();
-      document.getElementById("pipeline-status-text").textContent =
-        data.type === "done" ? "✓ Done! Download links updated." : "✗ Tailoring failed";
-      document.getElementById("run-btn").disabled = false;
-      if (data.type === "done") {
-        showToast("Resume & cover letter ready — check Downloads in the job detail.");
-        closeDetailModal();
-        loadJobs();
-      }
-    }
-  };
-}
-
-// ── Email Outreach ────────────────────────────────────────────────────────────
-let currentOutreachJobId = null;
-
-async function sendOutreach(jobId) {
-  currentOutreachJobId = jobId;
-
-  // Show preview modal in loading state
-  const modal = document.getElementById("email-preview-modal");
-  document.getElementById("email-preview-loading").classList.remove("hidden");
-  document.getElementById("email-preview-content").classList.add("hidden");
-  document.getElementById("email-preview-error").classList.add("hidden");
-  document.getElementById("email-preview-footer").classList.add("hidden");
-  document.getElementById("email-preview-loading-text").textContent = "Finding HR email & writing cold email with AI...";
-  modal.classList.remove("hidden");
-  lucide.createIcons();
+  btn.disabled    = true;
+  msg.textContent = '';
 
   try {
-    const r = await fetch(`/api/job/${jobId}/outreach/preview`, { method: "POST" });
-    const data = await r.json();
-
-    document.getElementById("email-preview-loading").classList.add("hidden");
-
-    if (!r.ok || data.error) {
-      document.getElementById("email-preview-error").classList.remove("hidden");
-      document.getElementById("email-preview-error-text").textContent = data.error || "Could not generate email preview.";
-      lucide.createIcons();
-      return;
+    let error;
+    if (_authMode === 'login') {
+      ({ error } = await _supabase.auth.signInWithPassword({ email, password }));
+    } else {
+      ({ error } = await _supabase.auth.signUp({ email, password }));
+      if (!error) {
+        msg.textContent = 'Account created! Check your email to confirm, then sign in.';
+        msg.className   = 'login-msg success';
+        btn.disabled    = false;
+        return;
+      }
     }
-
-    // Populate preview
-    document.getElementById("preview-to-email").textContent = data.to;
-    document.getElementById("preview-contact-name").textContent =
-      data.contact_name || "HR / Hiring Manager";
-    document.getElementById("preview-subject").value = data.subject;
-    document.getElementById("preview-body").value = data.body;
-    document.getElementById("preview-resume-status").innerHTML = data.has_resume
-      ? `<span style="color:#68d391">✓ Your tailored resume PDF will be attached</span>`
-      : `<span style="color:#f6ad55">⚠ No tailored resume yet — run Tailor Resume first for best results</span>`;
-
-    document.getElementById("email-preview-content").classList.remove("hidden");
-    document.getElementById("email-preview-footer").classList.remove("hidden");
-    lucide.createIcons();
-
+    if (error) {
+      msg.textContent = error.message;
+      msg.className   = 'login-msg error';
+    }
   } catch (e) {
-    document.getElementById("email-preview-loading").classList.add("hidden");
-    document.getElementById("email-preview-error").classList.remove("hidden");
-    document.getElementById("email-preview-error-text").textContent = "Network error: " + e.message;
-    lucide.createIcons();
+    msg.textContent = 'Unexpected error — check console.';
+    msg.className   = 'login-msg error';
+  } finally {
+    btn.disabled = false;
   }
 }
 
-async function confirmSendEmail() {
-  if (!currentOutreachJobId) return;
-
-  const btn = document.getElementById("confirm-send-btn");
-  btn.disabled = true;
-  btn.innerHTML = `<span class="spinner"></span> Sending...`;
-
-  const to      = document.getElementById("preview-to-email").textContent.trim();
-  const subject = document.getElementById("preview-subject").value.trim();
-  const body    = document.getElementById("preview-body").value.trim();
-
-  closeEmailPreview();
-
-  // Show live log in pipeline panel
-  document.getElementById("pipeline-modal").classList.remove("hidden");
-  document.getElementById("log-container").classList.remove("hidden");
-  document.getElementById("log-output").innerHTML = "";
-  document.getElementById("pipeline-status-text").textContent = `Sending to ${to}...`;
-  document.getElementById("mode-selector").classList.add("hidden");
-
-  const r = await fetch(`/api/job/${currentOutreachJobId}/outreach/send`, {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({ to, subject, body })
-  });
-
-  if (!r.ok) {
-    showToast("Failed to send email");
-    return;
-  }
-
-  if (sseSource) sseSource.close();
-  sseSource = new EventSource("/api/pipeline/logs");
-  sseSource.onmessage = (e) => {
-    const data = JSON.parse(e.data);
-    if (data.type === "ping" || data.type === "connected") return;
-    appendLog(data);
-    if (data.type === "done" || data.type === "error") {
-      sseSource.close();
-      document.getElementById("pipeline-status-text").textContent =
-        data.type === "done" ? `✓ Email sent to ${to}!` : "✗ Send failed";
-      document.getElementById("run-btn").disabled = false;
-      if (data.type === "done") showToast(`Email sent to ${to}!`);
-    }
-  };
+async function signOut() {
+  if (_supabase) await _supabase.auth.signOut();
+  _authToken = null;
+  document.getElementById('header-email').textContent = '';
+  document.getElementById('signout-btn').style.display = 'none';
+  _showLogin();
 }
 
-function closeEmailPreview() {
-  document.getElementById("email-preview-modal").classList.add("hidden");
-  const btn = document.getElementById("confirm-send-btn");
-  if (btn) { btn.disabled = false; btn.innerHTML = `<i data-lucide="send" class="w-4 h-4"></i> Send Email`; }
+// Authenticated fetch wrapper — adds Bearer token to every API call.
+async function authFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (_authToken) headers['Authorization'] = `Bearer ${_authToken}`;
+  return fetch(url, { ...options, headers });
 }
 
-// ── Settings ──────────────────────────────────────────────────────────────────
-let settingsData = {};
+// ── State ─────────────────────────────────────────────────────────────────────
+let _allJobs      = [];
+let _filteredJobs = [];
+let _activeJob    = null;
+let _emailData    = null;
+let _sseSource    = null;
+let _selectedMode = 'discover';
 
-async function openSettings() {
-  const r = await fetch("/api/settings");
-  settingsData = await r.json();
-  renderTags("keywords-tags", settingsData.search_keywords || [], "keyword", "#6366f1");
-  renderTags("excluded-tags", settingsData.excluded_seniority || [], "excluded", "#ef4444");
-  renderTags("preferred-tags", settingsData.preferred_seniority || [], "preferred", "#22c55e");
-  const score = settingsData.min_match_score || 60;
-  document.getElementById("score-slider").value = score;
-  document.getElementById("score-val").textContent = score;
-  document.getElementById("settings-modal").classList.remove("hidden");
-  lucide.createIcons();
+// Pagination
+let _page     = 1;
+const _pageSize = 30;
+
+// Sorting
+let _sortCol = null;
+let _sortDir = 'desc';
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+function switchTab(id, btn) {
+  document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('sec-' + id).classList.add('active');
+  btn.classList.add('active');
+  if (id === 'jobs')      loadJobs();
+  if (id === 'pipeline')  { loadPipelineStats(); checkScheduler(); }
+  if (id === 'settings')  loadApiKeys();
 }
 
-function closeSettings() {
-  document.getElementById("settings-modal").classList.add("hidden");
+// ── Scrape Keywords ───────────────────────────────────────────────────────────
+let _keywords = [];
+
+async function loadKeywords() {
+  const r = await authFetch('/api/settings');
+  const s = await r.json();
+  _keywords = s.search_keywords || [];
+  document.getElementById('kw-min-score').value = s.min_match_score || 60;
+  renderKeywordChips();
 }
 
-function renderTags(containerId, items, type, color) {
-  const el = document.getElementById(containerId);
-  el.innerHTML = items.map((item, i) => `
-    <span class="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium"
-      style="background:${color}22; border:1px solid ${color}55; color:${color}cc">
-      ${escHtml(item)}
-      <button onclick="removeTag('${type}',${i})" class="ml-1 hover:opacity-100 opacity-60 font-bold">×</button>
-    </span>
-  `).join("");
+function toggleKeywords() {
+  const panel = document.getElementById('kw-panel');
+  const icon  = document.getElementById('kw-toggle-icon');
+  const open  = panel.style.display === 'none';
+  panel.style.display = open ? '' : 'none';
+  icon.textContent    = open ? '▲ collapse' : '▼ expand';
+  if (open && _keywords.length === 0) loadKeywords();
 }
 
-function removeTag(type, index) {
-  const map = {
-    keyword: "search_keywords",
-    excluded: "excluded_seniority",
-    preferred: "preferred_seniority"
-  };
-  const key = map[type];
-  settingsData[key].splice(index, 1);
-  const colors = { keyword: "#6366f1", excluded: "#ef4444", preferred: "#22c55e" };
-  const containerMap = {
-    keyword: "keywords-tags",
-    excluded: "excluded-tags",
-    preferred: "preferred-tags"
-  };
-  renderTags(containerMap[type], settingsData[key], type, colors[type]);
+function renderKeywordChips() {
+  document.getElementById('kw-chips').innerHTML = _keywords.map((kw, i) =>
+    `<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(127,119,221,0.15);
+      color:var(--accent);border:1px solid rgba(127,119,221,0.3);border-radius:99px;
+      padding:3px 10px;font-size:0.8rem;font-weight:500">
+      ${esc(kw)}
+      <button onclick="removeKeyword(${i})" style="background:none;border:none;color:var(--muted);
+        cursor:pointer;font-size:0.9rem;line-height:1;padding:0">✕</button>
+    </span>`
+  ).join('');
 }
 
 function addKeyword() {
-  const input = document.getElementById("keyword-input");
-  const val = input.value.trim();
-  if (!val) return;
-  if (!settingsData.search_keywords) settingsData.search_keywords = [];
-  if (!settingsData.search_keywords.includes(val)) {
-    settingsData.search_keywords.push(val);
-    renderTags("keywords-tags", settingsData.search_keywords, "keyword", "#6366f1");
-  }
-  input.value = "";
+  const input = document.getElementById('kw-input');
+  const val   = input.value.trim();
+  if (!val || _keywords.includes(val)) { input.value = ''; return; }
+  _keywords.push(val);
+  input.value = '';
+  renderKeywordChips();
+  document.getElementById('kw-save-status').textContent = 'Unsaved changes';
 }
 
-function addExcluded() {
-  const input = document.getElementById("excluded-input");
-  const val = input.value.trim().toLowerCase();
-  if (!val) return;
-  if (!settingsData.excluded_seniority) settingsData.excluded_seniority = [];
-  if (!settingsData.excluded_seniority.includes(val)) {
-    settingsData.excluded_seniority.push(val);
-    renderTags("excluded-tags", settingsData.excluded_seniority, "excluded", "#ef4444");
-  }
-  input.value = "";
+function removeKeyword(i) {
+  _keywords.splice(i, 1);
+  renderKeywordChips();
+  document.getElementById('kw-save-status').textContent = 'Unsaved changes';
 }
 
-function addPreferred() {
-  const input = document.getElementById("preferred-input");
-  const val = input.value.trim().toLowerCase();
-  if (!val) return;
-  if (!settingsData.preferred_seniority) settingsData.preferred_seniority = [];
-  if (!settingsData.preferred_seniority.includes(val)) {
-    settingsData.preferred_seniority.push(val);
-    renderTags("preferred-tags", settingsData.preferred_seniority, "preferred", "#22c55e");
-  }
-  input.value = "";
+function markUnsaved() {
+  document.getElementById('kw-save-status').textContent = 'Unsaved changes';
+  document.getElementById('kw-save-status').style.color = '';
 }
 
-async function saveSettings() {
-  settingsData.min_match_score = parseInt(document.getElementById("score-slider").value);
-  const r = await fetch("/api/settings", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(settingsData)
+async function saveKeywords() {
+  const r = await authFetch('/api/settings');
+  const current = await r.json();
+  current.search_keywords = _keywords;
+  current.min_match_score = parseInt(document.getElementById('kw-min-score').value) || 60;
+  await authFetch('/api/settings', {
+    method:  'POST',
+    headers: {'Content-Type':'application/json'},
+    body:    JSON.stringify(current),
   });
-  if (r.ok) {
-    closeSettings();
-    showToast("Settings saved! Changes apply on next pipeline run.");
+  const status = document.getElementById('kw-save-status');
+  status.textContent = '✓ Saved! Next pipeline run will use these keywords.';
+  status.style.color = 'var(--green)';
+  setTimeout(() => { status.textContent = ''; status.style.color = ''; }, 4000);
+}
+
+// ── Jobs tab ──────────────────────────────────────────────────────────────────
+async function loadJobs() {
+  document.getElementById('jobs-body').innerHTML =
+    '<tr class="empty-row"><td colspan="8">Loading…</td></tr>';
+  const [jobsRes, statsRes] = await Promise.all([
+    authFetch('/api/jobs'),
+    authFetch('/api/stats'),
+  ]);
+  _allJobs = await jobsRes.json();
+  const stats = await statsRes.json();
+  document.getElementById('js-total').textContent     = (stats.total     ?? '—').toLocaleString();
+  document.getElementById('js-qualified').textContent = (stats.qualified ?? '—').toLocaleString();
+  document.getElementById('js-applied').textContent   = (stats.applied   ?? '—').toLocaleString();
+  document.getElementById('js-skipped').textContent   = (stats.skipped   ?? '—').toLocaleString();
+  filterJobs();
+}
+
+function resetFilters() {
+  document.getElementById('jobs-search').value = '';
+  document.getElementById('jobs-status').value = 'all';
+  document.getElementById('jobs-source').value = 'all';
+  document.getElementById('jobs-score').value  = '0';
+  document.getElementById('jobs-date').value   = 'all';
+  document.getElementById('jobs-resume').value = 'all';
+  filterJobs();
+}
+
+function filterJobs() {
+  const q        = document.getElementById('jobs-search').value.toLowerCase();
+  const status   = document.getElementById('jobs-status').value;
+  const source   = document.getElementById('jobs-source').value;
+  const minScore = parseInt(document.getElementById('jobs-score').value) || 0;
+  const days     = document.getElementById('jobs-date').value;
+  const resume   = document.getElementById('jobs-resume').value;
+  const cutoff   = days === 'all' ? null : new Date(Date.now() - parseInt(days) * 864e5);
+
+  _filteredJobs = _allJobs.filter(j => {
+    if (q && !j.title.toLowerCase().includes(q) &&
+             !j.company.toLowerCase().includes(q) &&
+             !(j.location||'').toLowerCase().includes(q)) return false;
+    if (status !== 'all' && j.status !== status) return false;
+    if (source !== 'all' && (j.source||'').toLowerCase() !== source) return false;
+    if (minScore > 0 && (j.match_score || 0) < minScore) return false;
+    if (cutoff && j.date_found_iso && new Date(j.date_found_iso) < cutoff) return false;
+    if (resume === 'yes' && !j.has_resume) return false;
+    if (resume === 'no'  &&  j.has_resume) return false;
+    return true;
+  });
+
+  if (_sortCol) {
+    _filteredJobs.sort((a, b) => {
+      let av = a[_sortCol] ?? '', bv = b[_sortCol] ?? '';
+      if (typeof av === 'number' && typeof bv === 'number') return _sortDir === 'asc' ? av - bv : bv - av;
+      av = String(av).toLowerCase(); bv = String(bv).toLowerCase();
+      return _sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+    });
+  }
+
+  _page = 1;
+  renderJobs();
+}
+
+function sortBy(col) {
+  if (_sortCol === col) {
+    _sortDir = _sortDir === 'asc' ? 'desc' : 'asc';
+  } else {
+    _sortCol = col;
+    _sortDir = col === 'match_score' ? 'desc' : 'asc';
+  }
+  // Update sort indicators
+  ['company','title','match_score','status','date_posted_iso'].forEach(c => {
+    const el = document.getElementById('sort-' + c);
+    if (el) el.textContent = c === _sortCol ? (_sortDir === 'asc' ? ' ▲' : ' ▼') : '';
+  });
+  filterJobs();
+}
+
+function goPage(delta) {
+  const totalPages = Math.ceil(_filteredJobs.length / _pageSize);
+  _page = Math.max(1, Math.min(totalPages, _page + delta));
+  renderJobs();
+}
+
+function renderJobs() {
+  const tbody = document.getElementById('jobs-body');
+  if (!_filteredJobs.length) {
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="8">No jobs found.</td></tr>';
+    document.getElementById('pagination').style.display = 'none';
+    return;
+  }
+
+  const totalPages = Math.ceil(_filteredJobs.length / _pageSize);
+  const start = (_page - 1) * _pageSize;
+  const slice = _filteredJobs.slice(start, start + _pageSize);
+
+  tbody.innerHTML = slice.map(j => {
+    const sc = j.match_score;
+    const scClass = sc >= 70 ? 'score-high' : sc >= 50 ? 'score-medium' : 'score-low';
+    const resumeIcon = j.has_resume ? '<span title="Resume tailored" style="color:var(--green);margin-left:4px;font-size:0.75rem">📄</span>' : '';
+    const optIcon = j.opt_compatible === false ? '<span title="OPT flag" style="color:var(--red);margin-left:4px;font-size:0.75rem">⚠</span>' : '';
+    return `<tr onclick="openJob('${j.job_id}')">
+      <td><strong>${esc(j.company)}</strong></td>
+      <td>${esc(j.title)}${resumeIcon}${optIcon}</td>
+      <td style="color:var(--muted);font-size:0.8rem">${esc(j.location||'—')}</td>
+      <td class="${scClass}">${sc || '—'}</td>
+      <td>
+        <span class="source-badge">${esc(j.source||'—')}</span>
+        ${j.easy_apply === true  ? '<span class="ea-badge ea-badge-yes" title="LinkedIn Easy Apply">⚡ EA</span>' : ''}
+        ${j.easy_apply === false ? '<span class="ea-badge ea-badge-no"  title="External apply portal">↗ Ext</span>' : ''}
+      </td>
+      <td><span class="badge badge-${j.status}">${j.status.replace('_',' ')}</span></td>
+      <td style="color:var(--muted);font-size:0.79rem">${j.date_posted||'—'}</td>
+      <td onclick="event.stopPropagation()">
+        <select class="status-select" data-id="${j.job_id}" onchange="updateJobStatus(this)">
+          ${['qualified','applied','interview','offer','rejected','no_response','pending','skipped'].map(s =>
+            `<option value="${s}"${s===j.status?' selected':''}>${s.replace('_',' ')}</option>`
+          ).join('')}
+        </select>
+      </td>
+    </tr>`;
+  }).join('');
+
+  // Pagination controls
+  const pg = document.getElementById('pagination');
+  pg.style.display = totalPages <= 1 ? 'none' : 'flex';
+  document.getElementById('page-info').textContent =
+    `Showing ${start + 1}–${Math.min(start + _pageSize, _filteredJobs.length)} of ${_filteredJobs.length} jobs`;
+  document.getElementById('pg-prev').disabled = _page === 1;
+  document.getElementById('pg-next').disabled = _page === totalPages;
+
+  // Page number buttons (show up to 7)
+  const pgPages = document.getElementById('pg-pages');
+  const range = [];
+  for (let i = Math.max(1, _page - 3); i <= Math.min(totalPages, _page + 3); i++) range.push(i);
+  pgPages.innerHTML = range.map(n =>
+    `<button class="btn btn-ghost btn-sm${n === _page ? ' active' : ''}"
+      style="${n === _page ? 'border-color:var(--accent);color:var(--accent)' : ''}"
+      onclick="_page=${n};renderJobs()">${n}</button>`
+  ).join('');
+}
+
+// ── Job detail modal ──────────────────────────────────────────────────────────
+async function openJob(jobId) {
+  _activeJob  = null;
+  _emailData  = null;
+
+  // Reset modal state
+  document.getElementById('m-tailor-btn').disabled = false;
+  document.getElementById('m-tailor-spinner').style.display = 'none';
+  document.getElementById('m-email-btn').disabled  = false;
+  document.getElementById('m-email-spinner').style.display = 'none';
+  document.getElementById('email-preview').style.display   = 'none';
+  document.getElementById('ep-status').textContent = '';
+  document.getElementById('m-downloads').style.display = 'none';
+  document.getElementById('m-log').innerHTML = '';
+
+  document.getElementById('modal-backdrop').classList.add('open');
+  document.getElementById('m-title').textContent    = 'Loading…';
+  document.getElementById('m-subtitle').textContent = '';
+  document.getElementById('m-meta').innerHTML       = '';
+  document.getElementById('m-opt-flag').style.display   = 'none';
+  document.getElementById('m-score-section').style.display = 'none';
+
+  const r = await authFetch('/api/job/' + jobId);
+  const j = await r.json();
+  _activeJob = j;
+
+  document.getElementById('m-title').textContent    = j.title;
+  document.getElementById('m-subtitle').textContent = `${j.company}${j.location ? '  ·  ' + j.location : ''}`;
+  document.getElementById('m-job-link').href        = j.url || '#';
+
+  document.getElementById('m-meta').innerHTML = `
+    <span class="badge badge-${j.status}">${j.status.replace('_',' ')}</span>
+    ${j.match_score ? `<span style="font-size:0.82rem;color:var(--muted)">Score: <strong style="color:var(--text)">${j.match_score}</strong></span>` : ''}
+    ${j.source ? `<span class="source-badge">${esc(j.source)}</span>` : ''}
+    ${j.date_posted ? `<span style="font-size:0.78rem;color:var(--muted)">Posted: ${j.date_posted}</span>` : ''}
+    ${j.has_resume ? `<span style="font-size:0.78rem;color:var(--green)">📄 Resume tailored</span>` : ''}
+  `;
+
+  // OPT flag reason
+  const optFlag = document.getElementById('m-opt-flag');
+  if (j.opt_compatible === false && j.opt_flag_reason) {
+    optFlag.textContent = '⚠ OPT Flag: ' + j.opt_flag_reason;
+    optFlag.style.display = 'block';
+  } else {
+    optFlag.style.display = 'none';
+  }
+
+  // Score breakdown
+  const scoreSection = document.getElementById('m-score-section');
+  const scoreGrid    = document.getElementById('m-score-grid');
+  const bd = j.score_breakdown || {};
+  const bdKeys = Object.keys(bd).filter(k => k !== 'matched_keywords');
+  if (bdKeys.length) {
+    scoreGrid.innerHTML = bdKeys.map(k => {
+      const val = bd[k];
+      let score, reason;
+      if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
+        score  = val.score  ?? '';
+        reason = val.reason ?? '';
+      } else if (Array.isArray(val)) {
+        score  = val.slice(0, 6).join(', ') + (val.length > 6 ? '…' : '');
+        reason = '';
+      } else {
+        score  = val;
+        reason = '';
+      }
+      const color = typeof score === 'number'
+        ? (score >= 15 ? 'var(--green)' : score >= 5 ? 'var(--yellow)' : 'var(--muted)')
+        : 'var(--text)';
+      return `<div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 12px;min-width:140px;max-width:220px">
+        <div style="font-size:0.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:3px">${esc(k.replace(/_/g,' '))}</div>
+        <div style="font-size:0.95rem;font-weight:700;color:${color}">${esc(String(score))}</div>
+        ${reason ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:3px;line-height:1.3">${esc(String(reason))}</div>` : ''}
+      </div>`;
+    }).join('');
+    scoreSection.style.display = 'block';
+  } else {
+    scoreSection.style.display = 'none';
+  }
+
+  // Show download links if already tailored
+  if (j.has_resume) {
+    showDownloads(jobId, j.has_cover_letter);
+  }
+
+  // Activity log
+  const logEl = document.getElementById('m-log');
+  if (j.logs && j.logs.length) {
+    logEl.innerHTML = j.logs.map(l =>
+      `<div class="log-line log-info">[${l.time}] <strong>${l.event}</strong> — ${esc(l.detail)}</div>`
+    ).join('');
+    logEl.scrollTop = logEl.scrollHeight;
+  } else {
+    logEl.innerHTML = '<div style="color:var(--muted);font-size:0.8rem">No activity yet.</div>';
   }
 }
 
-function showToast(msg) {
-  const t = document.createElement("div");
-  t.className = "fixed bottom-6 right-6 bg-indigo-600 text-white text-sm px-4 py-3 rounded-lg shadow-lg z-50 flex items-center gap-2";
-  t.innerHTML = `<i data-lucide="check-circle" class="w-4 h-4"></i> ${msg}`;
-  document.body.appendChild(t);
-  lucide.createIcons();
-  setTimeout(() => t.remove(), 3000);
+function showDownloads(jobId, hasCover) {
+  document.getElementById('m-downloads').style.display = '';
+  document.getElementById('dl-resume-pdf').href  = `/api/download/resume/${jobId}/pdf`;
+  document.getElementById('dl-resume-docx').href = `/api/download/resume/${jobId}/docx`;
+  document.getElementById('dl-cover-pdf').href   = `/api/download/cover/${jobId}/pdf`;
+  document.getElementById('dl-cover-docx').href  = `/api/download/cover/${jobId}/docx`;
+  if (!hasCover) {
+    document.getElementById('dl-cover-pdf').style.display  = 'none';
+    document.getElementById('dl-cover-docx').style.display = 'none';
+  }
 }
 
-// Close modals on background click
-document.getElementById("pipeline-modal").addEventListener("click", function(e) {
-  if (e.target === this) closePipelineModal();
-});
-document.getElementById("detail-modal").addEventListener("click", function(e) {
-  if (e.target === this) closeDetailModal();
-});
-document.getElementById("settings-modal").addEventListener("click", function(e) {
-  if (e.target === this) closeSettings();
-});
-document.getElementById("email-preview-modal").addEventListener("click", function(e) {
-  if (e.target === this) closeEmailPreview();
-});
+function closeModal(e) {
+  if (e.target === document.getElementById('modal-backdrop')) closeModalDirect();
+}
+function closeModalDirect() {
+  document.getElementById('modal-backdrop').classList.remove('open');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModalDirect(); });
+
+// ── SSE helper — EventSource can't send headers, so pass token as ?token= ─────
+function _openSSE(path) {
+  if (_sseSource) _sseSource.close();
+  const url = _authToken ? `${path}?token=${encodeURIComponent(_authToken)}` : path;
+  _sseSource = new EventSource(url);
+  return _sseSource;
+}
+
+// ── Tailor resume + cover letter ──────────────────────────────────────────────
+async function tailorJob() {
+  if (!_activeJob) return;
+  const btn = document.getElementById('m-tailor-btn');
+  const sp  = document.getElementById('m-tailor-spinner');
+  btn.disabled = true;
+  sp.style.display = '';
+
+  appendModalLog('Starting tailoring…', 'info');
+  document.getElementById('pipeline-indicator').classList.add('active');
+
+  await authFetch(`/api/job/${_activeJob.job_id}/tailor`, { method: 'POST' });
+
+  // Subscribe to SSE for live logs
+  const sse = _openSSE('/api/pipeline/logs');
+  sse.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.type === 'ping' || d.type === 'connected') return;
+    appendModalLog(d.msg, d.type === 'error' ? 'error' : d.type === 'done' ? 'done' : 'info');
+    if (d.type === 'done' || d.type === 'error') {
+      btn.disabled = false;
+      sp.style.display = 'none';
+      document.getElementById('pipeline-indicator').classList.remove('active');
+      sse.close();
+      if (d.type === 'done') showDownloads(_activeJob.job_id, true);
+    }
+  };
+}
+
+// ── Email outreach ────────────────────────────────────────────────────────────
+async function previewEmail() {
+  if (!_activeJob) return;
+  const btn = document.getElementById('m-email-btn');
+  const sp  = document.getElementById('m-email-spinner');
+  btn.disabled = true;
+  sp.style.display = '';
+  document.getElementById('email-preview').style.display = 'none';
+
+  try {
+    const r = await authFetch(`/api/job/${_activeJob.job_id}/outreach/preview`, { method: 'POST' });
+    const j = await r.json();
+
+    if (j.error) {
+      // Email not found — still show the preview so user can enter manually
+      _emailData = { to: '', subject: '', body: '' };
+      document.getElementById('ep-to-input').value      = '';
+      document.getElementById('ep-found-badge').textContent = '⚠ not found — enter manually';
+      document.getElementById('ep-found-badge').style.color = 'var(--yellow)';
+      document.getElementById('ep-subject').textContent = '';
+      document.getElementById('ep-body').textContent    = j.error;
+      document.getElementById('email-preview').style.display = 'block';
+      appendModalLog('Email not found automatically — you can enter one manually', 'warn');
+      return;
+    }
+
+    _emailData = j;
+    document.getElementById('ep-to-input').value      = j.to || '';
+    document.getElementById('ep-found-badge').textContent = `✓ found via ${j.method}`;
+    document.getElementById('ep-found-badge').style.color = 'var(--green)';
+    document.getElementById('ep-subject').textContent = j.subject || '';
+    document.getElementById('ep-body').textContent    = j.body || '';
+    document.getElementById('email-preview').style.display = 'block';
+  } catch(e) {
+    appendModalLog('Email preview failed: ' + e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    sp.style.display = 'none';
+  }
+}
+
+async function sendEmail() {
+  if (!_activeJob) return;
+  const manualTo = document.getElementById('ep-to-input').value.trim();
+  if (!_emailData) _emailData = {};
+  if (manualTo) _emailData.to = manualTo;
+  if (!_emailData.to) { document.getElementById('ep-status').textContent = 'Enter a recipient email first.'; return; }
+  const sp = document.getElementById('m-send-spinner');
+  sp.style.display = '';
+  document.getElementById('ep-status').textContent = 'Sending…';
+
+  await authFetch(`/api/job/${_activeJob.job_id}/outreach/send`, {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify(_emailData),
+  });
+
+  // Subscribe to SSE for result
+  const sse = _openSSE('/api/pipeline/logs');
+  sse.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.type === 'ping' || d.type === 'connected') return;
+    document.getElementById('ep-status').textContent = d.msg;
+    sp.style.display = 'none';
+    sse.close();
+  };
+}
+
+function appendModalLog(msg, type) {
+  const el  = document.getElementById('m-log');
+  const div = document.createElement('div');
+  div.className   = 'log-line log-' + (type || 'info');
+  div.textContent = msg;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+}
+
+async function updateJobStatus(sel) {
+  const id     = sel.dataset.id;
+  const status = sel.value;
+  await authFetch('/api/job/' + id + '/status', {
+    method:  'POST',
+    headers: {'Content-Type':'application/json'},
+    body:    JSON.stringify({status}),
+  });
+  const job = _allJobs.find(j => j.job_id === id);
+  if (job) job.status = status;
+}
+
+// ── Pipeline Controls ─────────────────────────────────────────────────────────
+function selectMode(mode, btn) {
+  _selectedMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+}
+
+async function runPipeline() {
+  const btn     = document.getElementById('run-btn');
+  const stopBtn = document.getElementById('stop-btn');
+  btn.disabled = true;
+  stopBtn.style.display = 'inline-flex';
+  document.getElementById('run-status').textContent = 'Starting…';
+  document.getElementById('pipeline-log').innerHTML = '';
+  document.getElementById('pipeline-indicator').classList.add('active');
+
+  await authFetch('/api/pipeline/run', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({mode: _selectedMode}),
+  });
+
+  const sse = _openSSE('/api/pipeline/logs');
+  sse.onmessage = e => {
+    const d = JSON.parse(e.data);
+    if (d.type === 'ping' || d.type === 'connected') return;
+    appendPipelineLog(d);
+    if (d.type === 'done' || d.type === 'error') {
+      btn.disabled = false;
+      stopBtn.style.display = 'none';
+      document.getElementById('run-status').textContent = d.msg;
+      document.getElementById('pipeline-indicator').classList.remove('active');
+      loadPipelineStats();
+      sse.close();
+    }
+  };
+}
+
+async function stopPipeline() {
+  await authFetch('/api/pipeline/stop', { method: 'POST' });
+  const btn     = document.getElementById('run-btn');
+  const stopBtn = document.getElementById('stop-btn');
+  btn.disabled = false;
+  stopBtn.style.display = 'none';
+  document.getElementById('run-status').textContent = 'Stopped.';
+  document.getElementById('pipeline-indicator').classList.remove('active');
+  if (_sseSource) { _sseSource.close(); _sseSource = null; }
+}
+
+function appendPipelineLog(d) {
+  const panel = document.getElementById('pipeline-log');
+  const div   = document.createElement('div');
+  div.className   = 'log-line log-' + (d.type === 'log' ? 'info' : d.type);
+  div.textContent = d.msg;
+  panel.appendChild(div);
+  panel.scrollTop = panel.scrollHeight;
+}
+
+async function checkScheduler() {
+  const r = await authFetch('/api/scheduler/status');
+  const j = await r.json();
+  const b = document.getElementById('sched-badge');
+  b.textContent = j.running ? '● Running' : '● Stopped';
+  b.className   = 'sched-status ' + (j.running ? 'sched-on' : 'sched-off');
+}
+
+async function startScheduler() {
+  await authFetch('/api/scheduler/start', {method:'POST'});
+  setTimeout(checkScheduler, 600);
+}
+async function stopScheduler() {
+  await authFetch('/api/scheduler/stop', {method:'POST'});
+  setTimeout(checkScheduler, 600);
+}
+
+async function loadPipelineStats() {
+  const r = await authFetch('/api/stats/applications');
+  const j = await r.json();
+  ['today','applied','interview','offer','rejected','no_response'].forEach(k => {
+    const el = document.getElementById('ps-' + k);
+    if (el) el.textContent = j[k] ?? '—';
+  });
+}
+
+// ── Settings — API keys ───────────────────────────────────────────────────────
+async function loadApiKeys() {
+  const r = await authFetch('/api/settings/keys');
+  if (!r.ok) return;
+  const k = await r.json();
+
+  // Provider selector
+  const provSel = document.getElementById('k-ai-provider');
+  if (provSel) provSel.value = k.ai_provider || 'groq';
+
+  // Badges — show ✓ set or blank
+  _setBadge('k-groq-badge',           k.groq_api_key);
+  _setBadge('k-gemini-badge',         k.gemini_api_key);
+  _setBadge('k-email-password-badge', k.email_password);
+  _setBadge('k-hunter-badge',         k.hunter_api_key);
+  _setBadge('k-rapidapi-badge',       k.rapidapi_key);
+
+  // Plaintext fields (safe to pre-fill)
+  const sender = document.getElementById('k-email-sender');
+  if (sender) sender.value = k.email_sender || '';
+  const host = document.getElementById('k-smtp-host');
+  if (host) host.value = k.smtp_host || 'smtp.gmail.com';
+  const port = document.getElementById('k-smtp-port');
+  if (port) port.value = k.smtp_port || 587;
+}
+
+function _setBadge(id, isSet) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (isSet) {
+    el.textContent = '✓ set';
+    el.className = 'key-badge set';
+  } else {
+    el.textContent = 'not set';
+    el.className = 'key-badge unset';
+  }
+}
+
+async function saveApiKeys() {
+  const payload = {
+    ai_provider:    document.getElementById('k-ai-provider').value,
+    email_sender:   document.getElementById('k-email-sender').value.trim(),
+    smtp_host:      document.getElementById('k-smtp-host').value.trim(),
+    smtp_port:      parseInt(document.getElementById('k-smtp-port').value) || 587,
+  };
+
+  // Only send secret fields if the user typed something (empty = keep existing)
+  const groq = document.getElementById('k-groq').value.trim();
+  if (groq) payload.groq_api_key = groq;
+
+  const gemini = document.getElementById('k-gemini').value.trim();
+  if (gemini) payload.gemini_api_key = gemini;
+
+  const emailPw = document.getElementById('k-email-password').value.trim();
+  if (emailPw) payload.email_password = emailPw;
+
+  const hunter = document.getElementById('k-hunter').value.trim();
+  if (hunter) payload.hunter_api_key = hunter;
+
+  const rapid = document.getElementById('k-rapidapi').value.trim();
+  if (rapid) payload.rapidapi_key = rapid;
+
+  const r = await authFetch('/api/settings/keys', {
+    method:  'POST',
+    headers: {'Content-Type': 'application/json'},
+    body:    JSON.stringify(payload),
+  });
+
+  const status = document.getElementById('keys-save-status');
+  if (r.ok) {
+    // Clear password inputs after save
+    ['k-groq','k-gemini','k-email-password','k-hunter','k-rapidapi'].forEach(id => {
+      document.getElementById(id).value = '';
+    });
+    status.textContent = '✓ Saved!';
+    status.style.color = 'var(--green)';
+    setTimeout(() => { status.textContent = ''; status.style.color = ''; }, 3000);
+    loadApiKeys(); // refresh badges
+  } else {
+    status.textContent = 'Save failed — check console.';
+    status.style.color = 'var(--red)';
+  }
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Boot
+initAuth();
 </script>
 </body>
 </html>

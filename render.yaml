@@ -1,0 +1,66 @@
+services:
+  # Flask web dashboard
+  - type: web
+    name: ezapply-web
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn ui.app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11"
+      - key: DATABASE_URL
+        sync: false   # set in Render dashboard
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: ezapply-redis
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false   # global fallback — users bring their own
+      - key: GEMINI_API_KEY
+        sync: false
+
+  # Celery worker
+  - type: worker
+    name: ezapply-worker
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: celery -A tasks.celery_app worker --loglevel=info --concurrency=2
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: ezapply-redis
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  # Redis (Celery broker + SSE pub/sub)
+  - type: redis
+    name: ezapply-redis
+    plan: free
+    maxmemoryPolicy: noeviction

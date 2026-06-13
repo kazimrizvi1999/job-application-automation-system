@@ -25,32 +25,88 @@ from database.models import Job, ApplicationLog
 logger = logging.getLogger(__name__)
 
 
-def _generate_cover_letter(job: Job) -> str:
-    prompt = f"""Write a compelling, ATS-optimized cover letter for Kazim Raza.
+def _load_master() -> dict:
+    with open(config.RESUME_MASTER_PATH, encoding="utf-8") as f:
+        return json.load(f)
 
-ROLE: {job.title} at {job.company} ({job.location})
+
+def _build_profile_blocks(master: dict) -> tuple[str, str, str]:
+    """Return (profile_lines, achievements_lines, signoff) from master resume."""
+    contact = master.get("contact", {})
+    name    = contact.get("name", "Candidate")
+    email   = contact.get("email", "")
+    phone   = contact.get("phone", "")
+    linkedin = contact.get("linkedin", "")
+
+    edu = master.get("education", [])
+    edu_str = " | ".join(
+        f"{e.get('degree', '')}, {e.get('institution', '')} ({e.get('dates', '')})"
+        for e in edu
+    )
+
+    skills   = master.get("skills", {})
+    visa_str = master.get("work_authorization", "")
+
+    langs     = ", ".join(skills.get("languages", []))
+    frameworks= ", ".join(skills.get("frameworks", []))
+    ml        = ", ".join(skills.get("ml_libraries", []))
+    dbs       = ", ".join(skills.get("databases", []))
+    tools     = ", ".join(skills.get("developer_tools", []))
+
+    profile = (
+        f"- Name: {name} | {email} | {phone}\n"
+        f"- Education: {edu_str}\n"
+        f"- Visa/Authorization: {visa_str}\n"
+        f"- Languages: {langs}\n"
+        f"- Frameworks: {frameworks}\n"
+        f"- AI/ML: {ml}\n"
+        f"- Databases: {dbs}\n"
+        f"- Tools: {tools}"
+    )
+
+    achievements_parts = []
+    for exp in master.get("experience", []):
+        first = exp["bullets"][0] if exp.get("bullets") else ""
+        achievements_parts.append(f"- {exp.get('title')} at {exp.get('company')}: {first}")
+    for proj in master.get("projects", []):
+        first = proj["bullets"][0] if proj.get("bullets") else ""
+        achievements_parts.append(f"- {proj.get('name')}: {first}")
+    for comp in master.get("competitions", []):
+        achievements_parts.append(f"- {comp.get('name')}: {comp.get('result')} — {comp.get('description', '')}")
+    achievements = "\n".join(achievements_parts)
+
+    signoff = f"Sincerely,\n\n{name}\n{phone} | {email} | {linkedin}"
+    return profile, achievements, signoff
+
+
+def _generate_cover_letter(job: Job) -> str:
+    master   = _load_master()
+    contact  = master.get("contact", {})
+    name     = contact.get("name", "Candidate")
+    profile, achievements, signoff = _build_profile_blocks(master)
+
+    prompt = f"""Write a compelling, ATS-optimized cover letter for {name}.
+
+ROLE: {job.title} at {job.company} ({job.location or "Remote"})
 JOB DESCRIPTION: {job.description[:1200]}
 
-CANDIDATE PROFILE:
-- Name: Kazim Raza | kazimrizvi1999@gmail.com | 224-262-0563
-- Degree: MS Information Systems, Indiana Institute of Technology (Dec 2026)
-- Visa: F-1, authorized for OPT — zero sponsorship cost to employer
-- Skills: ReactJS, Angular, Node.js, Python, JavaScript, MongoDB, SQL Server, REST APIs, Spring Boot
-- Built Insurance CRM system handling 4 user roles and automated commission payouts
-- Built Application Management System serving 1,600 users with role-based access
-- Built Inventory Management System with ASP.NET MVC and SQL Server
-- Won 1st place SwagKicks Hackathon (Python/web scraping), Runner-up SastaTicket Hackathon
+CANDIDATE PROFILE (use ONLY these facts — do not invent or add anything):
+{profile}
+
+VERIFIED PROJECTS & ACHIEVEMENTS (reference these specifically):
+{achievements}
 
 INSTRUCTIONS:
-1. Opening line: name-drop {job.company} specifically and show you know what they do — make it compelling
-2. Paragraph 2: Connect 2-3 of Kazim's specific projects/achievements directly to THIS job's requirements using the JD's exact language
-3. Paragraph 3: Highlight 2-3 technical skills from the JD that Kazim has, with brief proof
-4. Paragraph 4: Mention OPT authorization naturally ("As an F-1 student eligible for OPT, I am immediately available and require no sponsorship cost")
+1. Opening: name-drop {job.company} specifically and show genuine interest — make it compelling, not generic
+2. Paragraph 2: Connect 2-3 of {name}'s SPECIFIC projects/achievements to THIS job's requirements using the JD's exact language
+3. Paragraph 3: Highlight 2-3 technical skills from the JD that {name} actually has, with brief proof from the projects above
+4. Paragraph 4: Mention authorization naturally using the visa/authorization line above
 5. Closing: Confident call to action requesting an interview
-6. Tone: Confident, enthusiastic, professional — NOT generic or timid
-7. Length: 320-360 words
-8. Format: Plain text only. Blank line between paragraphs. No bullet points.
-9. Sign-off: Sincerely,\\n\\nKazim Raza\\n224-262-0563 | kazimrizvi1999@gmail.com | linkedin.com/in/rizvi-kazim/"""
+6. NEVER mention a skill, tool, or project not listed above
+7. Tone: Confident, direct, human — NOT generic, not timid, no "I hope this finds you well"
+8. Length: 320-360 words
+9. Format: Plain text only. Blank line between paragraphs. No bullet points.
+10. Sign-off: {signoff}"""
 
     return generate(prompt, max_tokens=1000)
 
@@ -76,10 +132,16 @@ def _render_cover_letter_pdf(text: str, job: Job, output_path: Path):
     body_style = ParagraphStyle("Body", fontSize=10.5, fontName="Helvetica",
                                  leading=16, spaceAfter=10)
 
+    contact = _load_master().get("contact", {})
+    name    = contact.get("name", "")
+    phone   = contact.get("phone", "")
+    email   = contact.get("email", "")
+    linkedin = contact.get("linkedin", "")
+
     story = []
-    story.append(Paragraph("Kazim Raza", header_style))
+    story.append(Paragraph(name, header_style))
     story.append(Paragraph(
-        "224-262-0563 | kazimrizvi1999@gmail.com | linkedin.com/in/rizvi-kazim/",
+        f"{phone} | {email} | {linkedin}",
         contact_style
     ))
     story.append(Paragraph(datetime.now().strftime("%B %d, %Y"), date_style))
@@ -101,14 +163,20 @@ def _render_cover_letter_docx(text: str, job: Job, output_path: Path):
         section.top_margin = Inches(1)
         section.bottom_margin = Inches(1)
 
+    contact  = _load_master().get("contact", {})
+    name     = contact.get("name", "")
+    phone    = contact.get("phone", "")
+    email    = contact.get("email", "")
+    linkedin = contact.get("linkedin", "")
+
     # Header
     h = doc.add_paragraph()
-    run = h.add_run("Kazim Raza")
+    run = h.add_run(name)
     run.bold = True
     run.font.size = Pt(16)
     run.font.color.rgb = RGBColor(0x1a, 0x56, 0xdb)
 
-    cp = doc.add_paragraph("224-262-0563 | kazimrizvi1999@gmail.com | linkedin.com/in/rizvi-kazim/")
+    cp = doc.add_paragraph(f"{phone} | {email} | {linkedin}")
     cp.runs[0].font.size = Pt(9)
     cp.runs[0].font.color.rgb = RGBColor(0x55, 0x55, 0x55)
 
@@ -140,17 +208,37 @@ def generate_cover_letter(job: Job) -> tuple[str, str]:
         _render_cover_letter_docx(text, job, docx_path)
 
         db_job = session.get(Job, job.job_id)
-        db_job.cover_letter_pdf = str(pdf_path)
-        db_job.cover_letter_docx = str(docx_path)
+
+        # Upload to Supabase Storage (if service key is configured)
+        import config as _cfg
+        cl_pdf_ref  = str(pdf_path)
+        cl_docx_ref = str(docx_path)
+        if _cfg.SUPABASE_SERVICE_KEY and job.user_id:
+            try:
+                from storage.supabase_storage import upload_cover_letter
+                cl_pdf_ref  = upload_cover_letter(job.user_id, pdf_path)
+                cl_docx_ref = upload_cover_letter(job.user_id, docx_path)
+                logger.info("Uploaded cover letter to Supabase Storage: %s", cl_pdf_ref)
+            except Exception as upload_err:
+                logger.warning("Storage upload failed — keeping local path: %s", upload_err)
+
+        db_job.cover_letter_pdf  = cl_pdf_ref
+        db_job.cover_letter_docx = cl_docx_ref
         session.add(ApplicationLog(
             job_id=job.job_id,
+            user_id=getattr(job, "user_id", None),
             event="cover_letter",
             detail=f"Cover letter generated: {pdf_path.name}"
         ))
         session.commit()
     except Exception as e:
         logger.error("Cover letter generation failed for %s: %s", job.job_id, e)
-        session.add(ApplicationLog(job_id=job.job_id, event="error", detail=str(e)))
+        session.add(ApplicationLog(
+            job_id=job.job_id,
+            user_id=getattr(job, "user_id", None),
+            event="error",
+            detail=str(e),
+        ))
         session.commit()
         raise
     finally:
