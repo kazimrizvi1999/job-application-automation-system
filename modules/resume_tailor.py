@@ -685,11 +685,10 @@ def tailor_resume(job: Job, user_keys: dict | None = None) -> tuple[str, str]:
         # Always generate DOCX first (works everywhere)
         _render_docx_fallback(tailored, job, docx_path)
 
-        # Try to compile PDF — fall back to DOCX path if pdflatex not available
+        # Try to compile PDF — only store PDF ref if a real PDF was produced
         pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
         if not pdf_ok:
-            logger.warning("LaTeX compilation failed — using DOCX as PDF fallback")
-            pdf_path = docx_path
+            logger.warning("LaTeX compilation failed — DOCX only")
 
         ats_score = tailored.get("ats_score_estimate", "N/A")
         keywords = ", ".join(tailored.get("keywords_used", [])[:8])
@@ -697,14 +696,15 @@ def tailor_resume(job: Job, user_keys: dict | None = None) -> tuple[str, str]:
         db_job = session.get(Job, job.job_id)
 
         # Upload to Supabase Storage (if service key is configured)
-        resume_pdf_ref  = str(pdf_path)
+        resume_pdf_ref  = str(pdf_path) if pdf_ok else None
         resume_docx_ref = str(docx_path)
         if config.SUPABASE_SERVICE_KEY and job.user_id:
             try:
                 from storage.supabase_storage import upload_resume
-                resume_pdf_ref  = upload_resume(job.user_id, pdf_path)
+                if pdf_ok:
+                    resume_pdf_ref = upload_resume(job.user_id, pdf_path)
                 resume_docx_ref = upload_resume(job.user_id, docx_path)
-                logger.info("Uploaded resume to Supabase Storage: %s", resume_pdf_ref)
+                logger.info("Uploaded resume to Supabase Storage: %s", resume_docx_ref)
             except Exception as upload_err:
                 logger.warning("Storage upload failed — keeping local path: %s", upload_err)
 

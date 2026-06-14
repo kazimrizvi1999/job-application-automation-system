@@ -1181,7 +1181,7 @@ async function openJob(jobId) {
 
   // Show download links if already tailored
   if (j.has_resume) {
-    showDownloads(jobId, j.has_cover_letter);
+    showDownloads(jobId, j.has_cover_letter, j.has_resume_pdf);
   }
 
   // Activity log
@@ -1196,10 +1196,12 @@ async function openJob(jobId) {
   }
 }
 
-function showDownloads(jobId, hasCover) {
+function showDownloads(jobId, hasCover, hasPdf = true) {
   document.getElementById('m-downloads').style.display = '';
-  document.getElementById('dl-resume-pdf').dataset.url  = `/api/download/resume/${jobId}/pdf`;
+  document.getElementById('dl-resume-pdf').dataset.url  = hasPdf ? `/api/download/resume/${jobId}/pdf` : '';
+  document.getElementById('dl-resume-pdf').style.display = hasPdf ? '' : 'none';
   document.getElementById('dl-resume-docx').dataset.url = `/api/download/resume/${jobId}/docx`;
+  document.getElementById('dl-resume-docx').style.display = '';
   document.getElementById('dl-cover-pdf').dataset.url   = `/api/download/cover/${jobId}/pdf`;
   document.getElementById('dl-cover-docx').dataset.url  = `/api/download/cover/${jobId}/docx`;
   if (!hasCover) {
