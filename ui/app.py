@@ -285,14 +285,10 @@ def _serve_file(storage_ref: str | None, bucket: str):
     if not storage_ref:
         return "File not generated yet", 404
 
-    # Reject old local Windows paths (migrated from SQLite) — they don't exist on the server
-    if storage_ref.startswith("C:\\") or storage_ref.startswith("C:/") or "\\" in storage_ref:
-        return "File not available — please re-tailor this job to generate a new copy", 404
-
-    p = Path(storage_ref)
-    if p.is_absolute() and p.exists():
-        from flask import send_file
-        return send_file(str(p), as_attachment=True)
+    # Reject any local filesystem path — only Supabase Storage keys (no drive letter, no leading /) are valid
+    import re as _re
+    if _re.match(r'^[A-Za-z]:[/\\]', storage_ref) or storage_ref.startswith('/') or '\\' in storage_ref:
+        return jsonify({"error": "File not available — please re-tailor this job"}), 404
 
     # Supabase Storage path
     if config.SUPABASE_SERVICE_KEY:
