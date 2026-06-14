@@ -435,65 +435,62 @@ def _fill_template(tailored: dict, role_type: str = "default") -> str:
     return template
 
 
-# ── PDF compilation via pdflatex ─────────────────────────────────────────────
+# ── PDF compilation ───────────────────────────────────────────────────────────
 
-def _find_pdflatex() -> str | None:
-    import shutil
-    # Try system pdflatex first (Linux/Mac/CI), then Windows MiKTeX
-    system = shutil.which("pdflatex")
-    if system:
-        return system
-    win_path = r"C:\Users\kazim\AppData\Local\Programs\MiKTeX\miktex\bin\x64\pdflatex.exe"
-    if Path(win_path).exists():
-        return win_path
-    return None
+def _compile_via_api(latex_source: str, output_path: Path) -> bool:
+    """Compile LaTeX to PDF via LaTeX.Online API (no install needed)."""
+    import requests as _req
+    try:
+        resp = _req.post(
+            "https://latexonline.cc/compile",
+            files={"file": ("resume.tex", latex_source.encode("utf-8"), "text/plain")},
+            timeout=60,
+        )
+        if resp.status_code == 200 and resp.content[:4] == b"%PDF":
+            output_path.write_bytes(resp.content)
+            logger.info("PDF compiled via LaTeX.Online API: %s", output_path)
+            return True
+        logger.warning("LaTeX.Online returned %s: %s", resp.status_code, resp.text[:200])
+    except Exception as e:
+        logger.warning("LaTeX.Online API failed: %s", e)
+    return False
 
 
-def _compile_latex_to_pdf(latex_source: str, output_path: Path) -> bool:
-    """Compile LaTeX to PDF. Returns False if pdflatex not available."""
-    import subprocess
-    import tempfile
-    import shutil
-
-    pdflatex = _find_pdflatex()
+def _compile_via_local(latex_source: str, output_path: Path) -> bool:
+    """Compile LaTeX to PDF using local pdflatex (MiKTeX on Windows)."""
+    import shutil, subprocess, tempfile
+    pdflatex = shutil.which("pdflatex")
     if not pdflatex:
-        logger.warning("pdflatex not found — skipping PDF compilation")
+        win_path = r"C:\Users\kazim\AppData\Local\Programs\MiKTeX\miktex\bin\x64\pdflatex.exe"
+        pdflatex = win_path if Path(win_path).exists() else None
+    if not pdflatex:
         return False
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         tex_file = tmp / "resume.tex"
         tex_file.write_text(latex_source, encoding="utf-8")
-
         try:
             for _ in range(2):
                 subprocess.run(
-                    [pdflatex, "-interaction=nonstopmode", str(tex_file)],
-                    cwd=tmpdir,
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
+                    [pdflatex, "-interaction=nonstopmode", "--enable-installer", str(tex_file)],
+                    cwd=tmpdir, capture_output=True, text=True, timeout=180,
                 )
-
             pdf_out = tmp / "resume.pdf"
             if pdf_out.exists() and pdf_out.stat().st_size > 1000:
                 shutil.copy(pdf_out, output_path)
-                logger.info("PDF compiled: %s", output_path)
+                logger.info("PDF compiled via local pdflatex: %s", output_path)
                 return True
-            else:
-                log_file = tmp / "resume.log"
-                if log_file.exists():
-                    errors = [l for l in log_file.read_text(errors="ignore").splitlines()
-                              if l.startswith("!") or "Error" in l]
-                    logger.error("LaTeX errors:\n%s", "\n".join(errors[:10]))
-                return False
-
-        except subprocess.TimeoutExpired:
-            logger.error("pdflatex timed out")
-            return False
         except Exception as e:
-            logger.error("pdflatex error: %s", e)
-            return False
+            logger.error("Local pdflatex error: %s", e)
+    return False
+
+
+def _compile_latex_to_pdf(latex_source: str, output_path: Path) -> bool:
+    """Try local pdflatex first, fall back to LaTeX.Online API."""
+    if _compile_via_local(latex_source, output_path):
+        return True
+    return _compile_via_api(latex_source, output_path)
 
 
 # ── DOCX fallback ─────────────────────────────────────────────────────────────
