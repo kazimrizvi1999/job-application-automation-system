@@ -676,7 +676,7 @@
 // ── Supabase Auth ─────────────────────────────────────────────────────────────
 // Set these to your Supabase project values (Settings → API)
 const SUPABASE_URL      = 'https://craayjftrhzjcmalksex.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_tiqEH53X-IVw5A0BcKGy0A_9IuVO95k';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNyYWF5amZ0cmh6amNtYWxrc2V4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEzODA2NTcsImV4cCI6MjA5Njk1NjY1N30.Peyir9I6G0UOy_qg0lngMMqRr8Wmcrx2nyeCFv9nXvg';
 
 const _supabase = (SUPABASE_URL && SUPABASE_ANON_KEY)
   ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
@@ -762,6 +762,7 @@ async function submitResetPassword() {
   }
 
   btn.disabled = true;
+  const email = (await _supabase.auth.getUser()).data?.user?.email;
   const { error } = await _supabase.auth.updateUser({ password: pw });
   if (error) {
     msg.textContent = error.message;
@@ -770,11 +771,16 @@ async function submitResetPassword() {
   } else {
     msg.textContent = 'Password updated! Signing you in…';
     msg.className = 'login-msg success';
-    setTimeout(() => {
+    setTimeout(async () => {
       document.getElementById('reset-screen').style.display = 'none';
-      _supabase.auth.getSession().then(({ data }) => {
-        if (data.session) _onSession(data.session);
-      });
+      await _supabase.auth.signOut();
+      if (email) {
+        const { data, error: signInErr } = await _supabase.auth.signInWithPassword({ email, password: pw });
+        if (!signInErr && data.session) _onSession(data.session);
+        else _showLogin();
+      } else {
+        _showLogin();
+      }
     }, 1500);
   }
 }
