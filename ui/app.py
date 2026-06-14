@@ -340,6 +340,21 @@ def run_pipeline():
     uid  = current_user_id()
     mode = (request.json or {}).get("mode", "discover")
 
+    # Check that the user has the required API keys set
+    from auth.user_keys import get_user_keys
+    keys = get_user_keys(uid)
+    missing = []
+    if mode in ("full", "tailor") and not keys.get("groq_api_key") and not keys.get("gemini_api_key"):
+        missing.append("Groq or Gemini API key (for AI resume tailoring)")
+    if mode in ("full", "discover") and not keys.get("rapidapi_key"):
+        missing.append("RapidAPI key (for job scraping)")
+    if missing:
+        return jsonify({
+            "error": "Missing API keys",
+            "missing": missing,
+            "message": "Please add your API keys in the Settings tab before running the pipeline."
+        }), 422
+
     # Check if a pipeline task is already running for this user
     r   = _redis()
     key = f"pipeline_running:{uid}"

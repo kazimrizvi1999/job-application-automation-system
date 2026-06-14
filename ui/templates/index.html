@@ -1358,10 +1358,29 @@ async function runPipeline() {
   document.getElementById('pipeline-log').innerHTML = '';
   document.getElementById('pipeline-indicator').classList.add('active');
 
-  await authFetch('/api/pipeline/run', {
+  const runRes = await authFetch('/api/pipeline/run', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({mode: _selectedMode}),
   });
+
+  if (!runRes.ok) {
+    const err = await runRes.json();
+    btn.disabled = false;
+    stopBtn.style.display = 'none';
+    document.getElementById('pipeline-indicator').classList.remove('active');
+    if (runRes.status === 422 && err.missing) {
+      document.getElementById('run-status').textContent = '';
+      document.getElementById('pipeline-log').innerHTML =
+        `<div style="color:var(--red);padding:12px;background:var(--surface);border-radius:8px;line-height:1.6">
+          <strong>⚠ API keys required before running the pipeline:</strong><br>
+          ${err.missing.map(m => `• ${m}`).join('<br>')}
+          <br><br>Go to the <strong>Settings tab</strong> to add your keys.
+        </div>`;
+    } else {
+      document.getElementById('run-status').textContent = err.error || 'Failed to start pipeline.';
+    }
+    return;
+  }
 
   const sse = _openSSE('/api/pipeline/logs');
   sse.onmessage = e => {
