@@ -52,23 +52,34 @@ def _opt_flag(description: str, title: str) -> tuple[bool, str]:
     for neg in config.OPT_NEGATIVE_SIGNALS:
         if neg in combined:
             return False, f"OPT blocker: '{neg}'"
-    return True, ""
+    # No mention either way — do not assume compatible
+    return True, "no_mention"
 
 
-def _save_job(session, raw: dict) -> Optional[Job]:
+def _save_job(session, raw: dict, user_id: str = "") -> Optional[Job]:
     if not raw.get("title") or not raw.get("url"):
         return None
     if _is_non_us(raw.get("title", ""), raw.get("location", "")):
         return None
 
     job_id = _make_job_id(raw["url"], raw["title"], raw["company"])
-    if session.get(Job, job_id):
-        return None  # already known
+
+    # In multi-user mode, scope the lookup by user so different users can
+    # independently track the same source job.
+    existing_query = session.query(Job).filter_by(job_id=job_id)
+    if user_id:
+        existing_query = existing_query.filter_by(user_id=user_id)
+    if existing_query.first():
+        return None
 
     opt_ok, opt_reason = _opt_flag(raw.get("description", ""), raw["title"])
 
+    raw_ea = raw.get("easy_apply")
+    easy_apply_val = bool(raw_ea) if raw_ea is not None else None
+
     job = Job(
         job_id=job_id,
+        user_id=user_id,
         title=raw["title"],
         company=raw["company"],
         location=raw.get("location", ""),
@@ -79,12 +90,14 @@ def _save_job(session, raw: dict) -> Optional[Job]:
         opt_compatible=opt_ok,
         opt_flag_reason=opt_reason,
         status="pending" if opt_ok else "skipped",
+        easy_apply=easy_apply_val,
     )
     session.add(job)
     session.add(ApplicationLog(
         job_id=job_id,
+        user_id=user_id,
         event="found",
-        detail=f"Source: {raw.get('source')}. OPT={opt_ok}. {opt_reason}"
+        detail=f"Source: {raw.get('source')}. OPT={opt_ok}. {opt_reason}",
     ))
     session.commit()
 
@@ -112,8 +125,9 @@ def _fetch_linkedin(keyword: str) -> list[dict]:
             f"keywords={quote_plus(keyword)}"
             "&location=United%20States"
             "&geoId=103644278"
-            "&f_TPR=r604800"    # last 7 days (wider net for internships)
-            + ("&f_JT=I" if is_intern else "&f_JT=F%2CP%2CI")  # internship-only filter
+            "&f_TPR=r604800"    # last 7 days
+            + ("&f_JT=I" if is_intern else "&f_JT=F%2CP%2CI")
+            + "&f_LF=f_EA"      # Easy Apply only
             + "&sortBy=DD"
         )
 
@@ -165,9 +179,10 @@ def _fetch_linkedin(keyword: str) -> list[dict]:
                             "company": company,
                             "location": location,
                             "url": url,
-                            "description": f"{title} {company} {location}",  # summary only; description scraped on apply
+                            "description": f"{title} {company} {location}",
                             "date_posted": posted,
                             "source": "linkedin",
+                            "easy_apply": True,  # guaranteed by f_LF=f_EA filter
                         })
                 except Exception:
                     continue
@@ -415,6 +430,7 @@ def _fetch_linkedin_internships() -> list[dict]:
                         "&geoId=103644278"
                         "&f_JT=I"          # Internship ONLY
                         "&f_TPR=r604800"   # last 7 days
+                        "&f_LF=f_EA"       # Easy Apply ONLY
                         "&sortBy=DD"
                     )
                     page.goto(url, timeout=30000)
@@ -451,6 +467,7 @@ def _fetch_linkedin_internships() -> list[dict]:
                                     "description": f"{title} at {company}. {location}. Internship position.",
                                     "date_posted": posted,
                                     "source": "linkedin-intern",
+                                    "easy_apply": True,  # guaranteed by f_LF=f_EA filter
                                 })
                         except Exception:
                             continue
@@ -529,8 +546,9 @@ def _fetch_indeed_internships() -> list[dict]:
 
 # ── Source: JSearch via RapidAPI (wraps Indeed + LinkedIn + more) ─────────────
 
-def _fetch_jsearch(keyword: str) -> list[dict]:
-    api_key = config.RAPIDAPI_KEY.encode("ascii", errors="ignore").decode().strip()
+def _fetch_jsearch(keyword: str, user_keys: dict | None = None) -> list[dict]:
+    raw_key = (user_keys or {}).get("rapidapi_key", "") or config.RAPIDAPI_KEY
+    api_key = raw_key.encode("ascii", errors="ignore").decode().strip()
     if not api_key or "your_rapidapi" in api_key.lower():
         return []
     results = []
@@ -569,10 +587,11 @@ def _fetch_jsearch(keyword: str) -> list[dict]:
 
 # ── Main entry point ──────────────────────────────────────────────────────────
 
-def discover_jobs() -> list[str]:
+def discover_jobs(user_id: str = "", user_keys: dict | None = None) -> list[str]:
     """
     Fetch jobs from LinkedIn, Indeed, and supplemental APIs.
     Returns list of job_ids for newly saved OPT-compatible jobs.
+    All saved jobs are tagged with user_id for multi-tenant isolation.
     """
     session = get_session()
     new_job_ids: list[str] = []
@@ -595,7 +614,7 @@ def discover_jobs() -> list[str]:
         all_raw.extend(_fetch_indeed(keyword))
         all_raw.extend(_fetch_remotive(keyword))
         all_raw.extend(_fetch_jobicy(keyword))
-        all_raw.extend(_fetch_jsearch(keyword))
+        all_raw.extend(_fetch_jsearch(keyword, user_keys=user_keys))
         time.sleep(1)
 
     logger.info("Total raw listings fetched: %d", len(all_raw))
@@ -607,7 +626,7 @@ def discover_jobs() -> list[str]:
             continue
         seen_urls.add(url)
 
-        job = _save_job(session, raw)
+        job = _save_job(session, raw, user_id=user_id)
         if job:
             new_job_ids.append(job.job_id)
 

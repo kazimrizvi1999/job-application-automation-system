@@ -79,7 +79,7 @@ def _build_profile_blocks(master: dict) -> tuple[str, str, str]:
     return profile, achievements, signoff
 
 
-def _generate_cover_letter(job: Job) -> str:
+def _generate_cover_letter(job: Job, user_keys: dict | None = None) -> str:
     master   = _load_master()
     contact  = master.get("contact", {})
     name     = contact.get("name", "Candidate")
@@ -108,7 +108,7 @@ INSTRUCTIONS:
 9. Format: Plain text only. Blank line between paragraphs. No bullet points.
 10. Sign-off: {signoff}"""
 
-    return generate(prompt, max_tokens=1000)
+    return generate(prompt, max_tokens=1000, user_keys=user_keys)
 
 
 def _render_cover_letter_pdf(text: str, job: Job, output_path: Path):
@@ -192,7 +192,7 @@ def _render_cover_letter_docx(text: str, job: Job, output_path: Path):
     logger.info("Cover letter DOCX: %s", output_path)
 
 
-def generate_cover_letter(job: Job) -> tuple[str, str]:
+def generate_cover_letter(job: Job, user_keys: dict | None = None) -> tuple[str, str]:
     """Generate cover letter for job. Returns (pdf_path, docx_path)."""
     session = get_session()
 
@@ -202,7 +202,7 @@ def generate_cover_letter(job: Job) -> tuple[str, str]:
 
     try:
         logger.info("Generating cover letter for: %s @ %s", job.title, job.company)
-        text = _generate_cover_letter(job)
+        text = _generate_cover_letter(job, user_keys=user_keys)
 
         _render_cover_letter_pdf(text, job, pdf_path)
         _render_cover_letter_docx(text, job, docx_path)

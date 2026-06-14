@@ -108,11 +108,13 @@ def tailor_job_task(self, job_id: str, user_id: str) -> None:
     try:
         from modules.resume_tailor import tailor_resume
         from modules.cover_letter import generate_cover_letter
+        from auth.user_keys import get_user_keys
+        user_keys = get_user_keys(user_id)
 
         _publish(user_id, "log", f"Tailoring resume for {job.title} @ {job.company}…")
-        tailor_resume(job)
+        tailor_resume(job, user_keys=user_keys)
         _publish(user_id, "log", "Resume tailored — generating cover letter…")
-        generate_cover_letter(job)
+        generate_cover_letter(job, user_keys=user_keys)
         _publish(user_id, "done", "Tailoring complete!")
     except Exception as exc:
         _publish(user_id, "error", f"Tailoring failed: {exc}")

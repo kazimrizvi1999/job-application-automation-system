@@ -35,7 +35,7 @@ def setup_logging():
     return logging.getLogger("main")
 
 
-def run_pipeline(auto_apply: bool = True):
+def run_pipeline(auto_apply: bool = True, user_id: str = ""):
     logger = setup_logging()
     logger.info("=" * 60)
     logger.info("JOB APPLICATION PIPELINE STARTING")
@@ -45,9 +45,14 @@ def run_pipeline(auto_apply: bool = True):
     init_db()
     logger.info("Database initialized.")
 
+    # Load user-specific API keys (falls back to env for admin)
+    from auth.user_keys import get_user_keys
+    user_keys = get_user_keys(user_id) if user_id else None
+    logger.info("User keys loaded for user: %s", user_id or "anonymous")
+
     # 2. Discover jobs
     logger.info("\n[STEP 1] Discovering jobs...")
-    new_job_ids = discover_jobs()
+    new_job_ids = discover_jobs(user_id=user_id, user_keys=user_keys)
     logger.info("New jobs found: %d", len(new_job_ids))
 
     if not new_job_ids:
@@ -58,7 +63,7 @@ def run_pipeline(auto_apply: bool = True):
 
     # 3. Score and filter
     logger.info("\n[STEP 2] Scoring and filtering jobs...")
-    qualified_ids, skipped_ids = check_eligibility(new_job_ids)
+    qualified_ids, skipped_ids = check_eligibility(new_job_ids, user_id=user_id)
     logger.info("Qualified: %d | Skipped: %d", len(qualified_ids), len(skipped_ids))
 
     if not qualified_ids:
@@ -77,8 +82,8 @@ def run_pipeline(auto_apply: bool = True):
     failed_ids = []
     for job in qualified_jobs:
         try:
-            tailor_resume(job)
-            generate_cover_letter(job)
+            tailor_resume(job, user_keys=user_keys)
+            generate_cover_letter(job, user_keys=user_keys)
             logger.info("  Done: %s @ %s", job.title, job.company)
             time.sleep(1)  # avoid API rate limits
         except Exception as e:
@@ -117,10 +122,13 @@ def run_pipeline(auto_apply: bool = True):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Job Application Pipeline")
-    parser.add_argument("--no-apply", action="store_true", help="Skip auto-apply (tailor only)")
+    parser.add_argument("--no-apply",      action="store_true", help="Skip auto-apply (tailor only)")
     parser.add_argument("--discover-only", action="store_true", help="Only discover and score jobs")
-    parser.add_argument("--report-only", action="store_true", help="Only generate today's report")
+    parser.add_argument("--report-only",   action="store_true", help="Only generate today's report")
+    parser.add_argument("--user-id",       default="",          help="Supabase user UUID (required for multi-user)")
     args = parser.parse_args()
+
+    user_id = args.user_id
 
     if args.report_only:
         setup_logging()
@@ -130,7 +138,7 @@ if __name__ == "__main__":
     elif args.discover_only:
         setup_logging()
         init_db()
-        jobs = discover_jobs()
-        check_eligibility(jobs)
+        jobs = discover_jobs(user_id=user_id)
+        check_eligibility(jobs, user_id=user_id)
     else:
-        run_pipeline(auto_apply=not args.no_apply)
+        run_pipeline(auto_apply=not args.no_apply, user_id=user_id)

@@ -273,10 +273,10 @@ def _detect_role_type(jd_analysis: dict, job_title: str) -> str:
     return "default"
 
 
-def _analyze_jd(job: Job) -> dict:
+def _analyze_jd(job: Job, user_keys: dict | None = None) -> dict:
     """Step 1: Extract keywords and structure from the JD."""
     prompt = JD_ANALYSIS_PROMPT.format(job_description=job.description[:2500])
-    raw = generate(prompt, max_tokens=800)
+    raw = generate(prompt, max_tokens=800, user_keys=user_keys)
     raw = re.sub(r"^```json\s*|^```\s*|```$", "", raw, flags=re.MULTILINE).strip()
     match = re.search(r'\{.*\}', raw, re.DOTALL)
     if match:
@@ -288,9 +288,9 @@ def _analyze_jd(job: Job) -> dict:
         return {"raw": raw}
 
 
-def _tailor_with_ai(resume: dict, job: Job) -> dict:
+def _tailor_with_ai(resume: dict, job: Job, user_keys: dict | None = None) -> dict:
     # Step 1: Analyze JD
-    jd_analysis = _analyze_jd(job)
+    jd_analysis = _analyze_jd(job, user_keys=user_keys)
     logger.info("JD Analysis complete: %s", jd_analysis.get("job_title", job.title))
 
     # ✅ FIX — read raw LaTeX file directly, NOT json.dumps(resume)
@@ -314,7 +314,7 @@ def _tailor_with_ai(resume: dict, job: Job) -> dict:
         base_bullets=json.dumps(BASE_BULLETS, indent=2),
         role_instructions=role_instructions,
     )
-    raw = generate_with_system(RESUME_TAILOR_SYSTEM_PROMPT, user_prompt, max_tokens=3500)
+    raw = generate_with_system(RESUME_TAILOR_SYSTEM_PROMPT, user_prompt, max_tokens=3500, user_keys=user_keys)
     # Strip markdown fences
     raw = re.sub(r"^```json\s*|^```\s*|```$", "", raw, flags=re.MULTILINE).strip()
     # Extract just the JSON object if there's extra text around it
@@ -655,7 +655,7 @@ def tailor_for_jd(jd_text: str, job_title: str = "Software Engineer", safe_name:
 
 # ── Main entry point ──────────────────────────────────────────────────────────
 
-def tailor_resume(job: Job) -> tuple[str, str]:
+def tailor_resume(job: Job, user_keys: dict | None = None) -> tuple[str, str]:
     session = get_session()
     master = _load_master_resume()
 
@@ -666,7 +666,7 @@ def tailor_resume(job: Job) -> tuple[str, str]:
 
     try:
         logger.info("Tailoring resume for: %s @ %s", job.title, job.company)
-        tailored, role_type = _tailor_with_ai(master, job)
+        tailored, role_type = _tailor_with_ai(master, job, user_keys=user_keys)
 
         # Fill LaTeX template
         latex_source = _fill_template(tailored, role_type=role_type)
