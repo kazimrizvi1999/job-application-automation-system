@@ -435,16 +435,30 @@ def _fill_template(tailored: dict, role_type: str = "default") -> str:
     return template
 
 
-# ── PDF compilation via local MiKTeX ─────────────────────────────────────────
+# ── PDF compilation via pdflatex ─────────────────────────────────────────────
 
-PDFLATEX = r"C:\Users\kazim\AppData\Local\Programs\MiKTeX\miktex\bin\x64\pdflatex.exe"
+def _find_pdflatex() -> str | None:
+    import shutil
+    # Try system pdflatex first (Linux/Mac/CI), then Windows MiKTeX
+    system = shutil.which("pdflatex")
+    if system:
+        return system
+    win_path = r"C:\Users\kazim\AppData\Local\Programs\MiKTeX\miktex\bin\x64\pdflatex.exe"
+    if Path(win_path).exists():
+        return win_path
+    return None
 
 
 def _compile_latex_to_pdf(latex_source: str, output_path: Path) -> bool:
-    """Compile LaTeX to PDF using local MiKTeX pdflatex."""
+    """Compile LaTeX to PDF. Returns False if pdflatex not available."""
     import subprocess
     import tempfile
     import shutil
+
+    pdflatex = _find_pdflatex()
+    if not pdflatex:
+        logger.warning("pdflatex not found — skipping PDF compilation")
+        return False
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
@@ -452,26 +466,21 @@ def _compile_latex_to_pdf(latex_source: str, output_path: Path) -> bool:
         tex_file.write_text(latex_source, encoding="utf-8")
 
         try:
-            # Run pdflatex twice for proper rendering
             for _ in range(2):
-                result = subprocess.run(
-                    [PDFLATEX,
-                     "-interaction=nonstopmode",
-                     "--enable-installer",   # auto-install missing packages
-                     str(tex_file)],
+                subprocess.run(
+                    [pdflatex, "-interaction=nonstopmode", str(tex_file)],
                     cwd=tmpdir,
                     capture_output=True,
                     text=True,
-                    timeout=180,            # 3 min — first run downloads packages
+                    timeout=120,
                 )
 
             pdf_out = tmp / "resume.pdf"
             if pdf_out.exists() and pdf_out.stat().st_size > 1000:
                 shutil.copy(pdf_out, output_path)
-                logger.info("PDF compiled locally: %s", output_path)
+                logger.info("PDF compiled: %s", output_path)
                 return True
             else:
-                # Log LaTeX errors for debugging
                 log_file = tmp / "resume.log"
                 if log_file.exists():
                     errors = [l for l in log_file.read_text(errors="ignore").splitlines()
@@ -673,14 +682,14 @@ def tailor_resume(job: Job, user_keys: dict | None = None) -> tuple[str, str]:
         tex_path.write_text(latex_source, encoding="utf-8")
         logger.info("LaTeX source saved: %s", tex_path)
 
-        # Compile to PDF
+        # Always generate DOCX first (works everywhere)
+        _render_docx_fallback(tailored, job, docx_path)
+
+        # Try to compile PDF — fall back to DOCX path if pdflatex not available
         pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
         if not pdf_ok:
-            logger.warning("LaTeX compilation failed — generating DOCX only")
-            pdf_path = docx_path  # point pdf_path to docx as fallback
-
-        # Always generate DOCX too
-        _render_docx_fallback(tailored, job, docx_path)
+            logger.warning("LaTeX compilation failed — using DOCX as PDF fallback")
+            pdf_path = docx_path
 
         ats_score = tailored.get("ats_score_estimate", "N/A")
         keywords = ", ".join(tailored.get("keywords_used", [])[:8])
