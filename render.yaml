@@ -3,6 +3,7 @@ services:
   - type: web
     name: ezapply-web
     runtime: python
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn ui.app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
     envVars:
@@ -34,6 +35,7 @@ services:
   - type: worker
     name: ezapply-worker
     runtime: python
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: celery -A tasks.celery_app worker --loglevel=info --concurrency=2
     envVars:
