@@ -55,8 +55,22 @@ def upload_file(local_path: str | Path, bucket: str, storage_path: str) -> str:
             file_options={"content-type": content_type, "upsert": "true"},
         )
     except Exception as exc:
-        logger.error("Storage upload failed for %s: %s", storage_path, exc)
-        raise
+        # Try creating the bucket if it doesn't exist, then retry once
+        if "not found" in str(exc).lower() or "does not exist" in str(exc).lower() or "404" in str(exc):
+            try:
+                client.storage.create_bucket(bucket, options={"public": False})
+                logger.info("Created missing bucket: %s", bucket)
+                client.storage.from_(bucket).upload(
+                    path=storage_path,
+                    file=data,
+                    file_options={"content-type": content_type, "upsert": "true"},
+                )
+            except Exception as exc2:
+                logger.error("Storage upload failed after bucket create: %s", exc2)
+                raise exc2
+        else:
+            logger.error("Storage upload failed for %s: %s", storage_path, exc)
+            raise
 
     logger.info("Uploaded %s → %s/%s", local_path.name, bucket, storage_path)
     return storage_path
