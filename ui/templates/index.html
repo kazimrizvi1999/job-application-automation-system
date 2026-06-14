@@ -1260,21 +1260,61 @@ async function tailorJob() {
   appendModalLog('Starting tailoring…', 'info');
   document.getElementById('pipeline-indicator').classList.add('active');
 
-  await authFetch(`/api/job/${_activeJob.job_id}/tailor`, { method: 'POST' });
+  try {
+    const res = await authFetch(`/api/job/${_activeJob.job_id}/tailor`, { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `Server error ${res.status}` }));
+      appendModalLog(err.error || `Server error ${res.status}`, 'error');
+      btn.disabled = false;
+      sp.style.display = 'none';
+      document.getElementById('pipeline-indicator').classList.remove('active');
+      return;
+    }
+  } catch (e) {
+    appendModalLog('Network error: ' + e.message, 'error');
+    btn.disabled = false;
+    sp.style.display = 'none';
+    document.getElementById('pipeline-indicator').classList.remove('active');
+    return;
+  }
 
   // Subscribe to SSE for live logs
   const sse = _openSSE('/api/pipeline/logs');
+  let sseTimeout = setTimeout(() => {
+    appendModalLog('No response from worker — check worker logs on Render', 'error');
+    btn.disabled = false;
+    sp.style.display = 'none';
+    document.getElementById('pipeline-indicator').classList.remove('active');
+    sse.close();
+  }, 60000);
+
   sse.onmessage = e => {
     const d = JSON.parse(e.data);
     if (d.type === 'ping' || d.type === 'connected') return;
+    clearTimeout(sseTimeout);
+    sseTimeout = setTimeout(() => {
+      appendModalLog('Worker went silent — check Render worker logs', 'error');
+      btn.disabled = false;
+      sp.style.display = 'none';
+      document.getElementById('pipeline-indicator').classList.remove('active');
+      sse.close();
+    }, 120000);
     appendModalLog(d.msg, d.type === 'error' ? 'error' : d.type === 'done' ? 'done' : 'info');
     if (d.type === 'done' || d.type === 'error') {
+      clearTimeout(sseTimeout);
       btn.disabled = false;
       sp.style.display = 'none';
       document.getElementById('pipeline-indicator').classList.remove('active');
       sse.close();
       if (d.type === 'done') showDownloads(_activeJob.job_id, true);
     }
+  };
+  sse.onerror = () => {
+    clearTimeout(sseTimeout);
+    appendModalLog('SSE connection lost', 'error');
+    btn.disabled = false;
+    sp.style.display = 'none';
+    document.getElementById('pipeline-indicator').classList.remove('active');
   };
 }
 
