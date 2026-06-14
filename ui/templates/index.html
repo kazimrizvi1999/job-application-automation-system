@@ -1211,7 +1211,7 @@ function showDownloads(jobId, hasCover) {
 async function authDownload(btn, filename) {
   const url = btn.dataset.url;
   if (!url) return;
-  const session = await _sb.auth.getSession();
+  const session = await _supabase.auth.getSession();
   const token = session?.data?.session?.access_token;
   if (!token) { alert('Not logged in'); return; }
   btn.disabled = true;
