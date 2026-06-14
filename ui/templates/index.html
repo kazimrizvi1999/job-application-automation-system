@@ -265,6 +265,28 @@
   </div>
 </div>
 
+<!-- ══════════════════ RESET PASSWORD SCREEN ══════════════════ -->
+<div id="reset-screen" style="display:none;position:fixed;inset:0;background:var(--bg);z-index:999;display:none;align-items:center;justify-content:center">
+  <div class="login-card">
+    <div class="login-logo">
+      <div class="login-logo-mark">ez</div>
+      <div class="login-logo-text">ezApply</div>
+    </div>
+    <div style="font-weight:700;font-size:1rem;margin-bottom:16px;text-align:center">Set New Password</div>
+    <div class="login-field">
+      <label>New Password</label>
+      <input type="password" id="reset-password" placeholder="••••••••" autocomplete="new-password"/>
+    </div>
+    <div class="login-field">
+      <label>Confirm Password</label>
+      <input type="password" id="reset-password-confirm" placeholder="••••••••" autocomplete="new-password"
+        onkeydown="if(event.key==='Enter') submitResetPassword()"/>
+    </div>
+    <button class="login-submit" id="reset-submit-btn" onclick="submitResetPassword()">Update Password</button>
+    <div class="login-msg" id="reset-msg"></div>
+  </div>
+</div>
+
 <header>
   <div class="logo">
     <div class="logo-mark">ez</div>
@@ -679,8 +701,10 @@ async function initAuth() {
   }
 
   // Keep token fresh on session changes (refresh, sign-in, sign-out).
-  _supabase.auth.onAuthStateChange((_event, session) => {
-    if (session) {
+  _supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      _showResetPasswordForm();
+    } else if (session) {
       _onSession(session);
     } else {
       _authToken = null;
@@ -713,6 +737,46 @@ function switchAuthTab(mode, btn) {
   document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
   document.getElementById('auth-msg').textContent = '';
   document.getElementById('forgot-link-wrap').style.display = mode === 'login' ? '' : 'none';
+}
+
+function _showResetPasswordForm() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('reset-screen').style.display = 'flex';
+}
+
+async function submitResetPassword() {
+  const pw  = document.getElementById('reset-password').value;
+  const pw2 = document.getElementById('reset-password-confirm').value;
+  const msg = document.getElementById('reset-msg');
+  const btn = document.getElementById('reset-submit-btn');
+
+  if (!pw || pw.length < 6) {
+    msg.textContent = 'Password must be at least 6 characters.';
+    msg.className = 'login-msg error';
+    return;
+  }
+  if (pw !== pw2) {
+    msg.textContent = 'Passwords do not match.';
+    msg.className = 'login-msg error';
+    return;
+  }
+
+  btn.disabled = true;
+  const { error } = await _supabase.auth.updateUser({ password: pw });
+  if (error) {
+    msg.textContent = error.message;
+    msg.className = 'login-msg error';
+    btn.disabled = false;
+  } else {
+    msg.textContent = 'Password updated! Signing you in…';
+    msg.className = 'login-msg success';
+    setTimeout(() => {
+      document.getElementById('reset-screen').style.display = 'none';
+      _supabase.auth.getSession().then(({ data }) => {
+        if (data.session) _onSession(data.session);
+      });
+    }, 1500);
+  }
 }
 
 async function showForgotPassword() {
