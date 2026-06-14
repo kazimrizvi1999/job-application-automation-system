@@ -438,21 +438,42 @@ def _fill_template(tailored: dict, role_type: str = "default") -> str:
 # ── PDF compilation ───────────────────────────────────────────────────────────
 
 def _compile_via_api(latex_source: str, output_path: Path) -> bool:
-    """Compile LaTeX to PDF via LaTeX.Online API (no install needed)."""
+    """Compile LaTeX to PDF via YtoTech API, with LaTeX.Online as fallback."""
     import requests as _req
+
+    # Strip \input{glyphtounicode} — not available on remote servers
+    clean = latex_source.replace(r"\input{glyphtounicode}", "")
+
+    # 1. Try YtoTech (supports full texlive)
+    try:
+        resp = _req.post(
+            "https://latex.ytotech.com/builds/sync",
+            json={"compiler": "pdflatex", "resources": [{"main": True, "content": clean}]},
+            timeout=60,
+        )
+        if resp.status_code == 201 and resp.content[:4] == b"%PDF":
+            output_path.write_bytes(resp.content)
+            logger.info("PDF compiled via YtoTech: %s", output_path)
+            return True
+        logger.warning("YtoTech returned %s: %s", resp.status_code, resp.text[:300])
+    except Exception as e:
+        logger.warning("YtoTech API failed: %s", e)
+
+    # 2. Fallback: LaTeX.Online
     try:
         resp = _req.post(
             "https://latexonline.cc/compile",
-            files={"file": ("resume.tex", latex_source.encode("utf-8"), "text/plain")},
+            files={"file": ("resume.tex", clean.encode("utf-8"), "text/plain")},
             timeout=60,
         )
         if resp.status_code == 200 and resp.content[:4] == b"%PDF":
             output_path.write_bytes(resp.content)
-            logger.info("PDF compiled via LaTeX.Online API: %s", output_path)
+            logger.info("PDF compiled via LaTeX.Online: %s", output_path)
             return True
         logger.warning("LaTeX.Online returned %s: %s", resp.status_code, resp.text[:200])
     except Exception as e:
         logger.warning("LaTeX.Online API failed: %s", e)
+
     return False
 
 
