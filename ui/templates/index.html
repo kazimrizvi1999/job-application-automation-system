@@ -258,6 +258,9 @@
         onkeydown="if(event.key==='Enter') submitAuth()"/>
     </div>
     <button class="login-submit" id="auth-submit-btn" onclick="submitAuth()">Sign In</button>
+    <div id="forgot-link-wrap" style="text-align:right;margin-top:-6px;margin-bottom:4px">
+      <a href="#" onclick="showForgotPassword();return false;" style="font-size:0.8rem;color:var(--accent)">Forgot password?</a>
+    </div>
     <div class="login-msg" id="auth-msg"></div>
   </div>
 </div>
@@ -709,6 +712,29 @@ function switchAuthTab(mode, btn) {
   btn.classList.add('active');
   document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
   document.getElementById('auth-msg').textContent = '';
+  document.getElementById('forgot-link-wrap').style.display = mode === 'login' ? '' : 'none';
+}
+
+async function showForgotPassword() {
+  const email = document.getElementById('auth-email').value.trim();
+  const msg = document.getElementById('auth-msg');
+  const input = email || prompt('Enter your email address:');
+  if (!input) return;
+  try {
+    const { error } = await _supabase.auth.resetPasswordForEmail(input, {
+      redirectTo: window.location.origin + '/?reset=1'
+    });
+    if (error) {
+      msg.textContent = error.message;
+      msg.className = 'login-msg error';
+    } else {
+      msg.textContent = 'Password reset email sent — check your inbox.';
+      msg.className = 'login-msg success';
+    }
+  } catch (e) {
+    msg.textContent = 'Unexpected error sending reset email.';
+    msg.className = 'login-msg error';
+  }
 }
 
 async function submitAuth() {
