@@ -4,7 +4,7 @@ services:
     name: ezapply-web
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt psycopg2-binary
     startCommand: gunicorn ui.app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
     envVars:
       - key: PYTHON_VERSION
