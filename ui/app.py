@@ -285,6 +285,10 @@ def _serve_file(storage_ref: str | None, bucket: str):
     if not storage_ref:
         return "File not generated yet", 404
 
+    # Reject old local Windows paths (migrated from SQLite) — they don't exist on the server
+    if storage_ref.startswith("C:\\") or storage_ref.startswith("C:/") or "\\" in storage_ref:
+        return "File not available — please re-tailor this job to generate a new copy", 404
+
     p = Path(storage_ref)
     if p.is_absolute() and p.exists():
         from flask import send_file
