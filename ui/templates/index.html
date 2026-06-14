@@ -629,10 +629,10 @@
     <div class="modal-section" id="m-downloads" style="display:none">
       <div class="modal-section-title">Downloads</div>
       <div class="dl-row">
-        <a class="btn btn-ghost btn-sm" id="dl-resume-pdf"  href="#">Resume PDF</a>
-        <a class="btn btn-ghost btn-sm" id="dl-resume-docx" href="#">Resume DOCX</a>
-        <a class="btn btn-ghost btn-sm" id="dl-cover-pdf"   href="#">Cover Letter PDF</a>
-        <a class="btn btn-ghost btn-sm" id="dl-cover-docx"  href="#">Cover Letter DOCX</a>
+        <button class="btn btn-ghost btn-sm" id="dl-resume-pdf"  data-url="" onclick="authDownload(this,'resume.pdf')">Resume PDF</button>
+        <button class="btn btn-ghost btn-sm" id="dl-resume-docx" data-url="" onclick="authDownload(this,'resume.docx')">Resume DOCX</button>
+        <button class="btn btn-ghost btn-sm" id="dl-cover-pdf"   data-url="" onclick="authDownload(this,'cover_letter.pdf')">Cover Letter PDF</button>
+        <button class="btn btn-ghost btn-sm" id="dl-cover-docx"  data-url="" onclick="authDownload(this,'cover_letter.docx')">Cover Letter DOCX</button>
       </div>
     </div>
 
@@ -1198,13 +1198,38 @@ async function openJob(jobId) {
 
 function showDownloads(jobId, hasCover) {
   document.getElementById('m-downloads').style.display = '';
-  document.getElementById('dl-resume-pdf').href  = `/api/download/resume/${jobId}/pdf`;
-  document.getElementById('dl-resume-docx').href = `/api/download/resume/${jobId}/docx`;
-  document.getElementById('dl-cover-pdf').href   = `/api/download/cover/${jobId}/pdf`;
-  document.getElementById('dl-cover-docx').href  = `/api/download/cover/${jobId}/docx`;
+  document.getElementById('dl-resume-pdf').dataset.url  = `/api/download/resume/${jobId}/pdf`;
+  document.getElementById('dl-resume-docx').dataset.url = `/api/download/resume/${jobId}/docx`;
+  document.getElementById('dl-cover-pdf').dataset.url   = `/api/download/cover/${jobId}/pdf`;
+  document.getElementById('dl-cover-docx').dataset.url  = `/api/download/cover/${jobId}/docx`;
   if (!hasCover) {
     document.getElementById('dl-cover-pdf').style.display  = 'none';
     document.getElementById('dl-cover-docx').style.display = 'none';
+  }
+}
+
+async function authDownload(btn, filename) {
+  const url = btn.dataset.url;
+  if (!url) return;
+  const session = await _sb.auth.getSession();
+  const token = session?.data?.session?.access_token;
+  if (!token) { alert('Not logged in'); return; }
+  btn.disabled = true;
+  btn.textContent = 'Downloading…';
+  try {
+    const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!resp.ok) throw new Error(`Server error ${resp.status}`);
+    const blob = await resp.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    alert('Download failed: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = btn.id.includes('resume') ? (btn.id.includes('pdf') ? 'Resume PDF' : 'Resume DOCX') : (btn.id.includes('pdf') ? 'Cover Letter PDF' : 'Cover Letter DOCX');
   }
 }
 
