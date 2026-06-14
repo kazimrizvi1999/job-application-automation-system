@@ -64,3 +64,4 @@ services:
     name: ezapply-redis
     plan: free
     maxmemoryPolicy: noeviction
+    ipAllowList: []
