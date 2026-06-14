@@ -15,10 +15,23 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from celery import Celery
 import config
 
+import ssl as _ssl
+
+# For Upstash / managed TLS Redis: append ssl_cert_reqs=CERT_NONE to the URL
+# so both kombu (broker) and redis-py (backend) accept TLS without cert verification.
+def _tls_url(url: str) -> str:
+    if url.startswith("rediss://") and "ssl_cert_reqs" not in url:
+        sep = "&" if "?" in url else "?"
+        return url + sep + "ssl_cert_reqs=CERT_NONE"
+    return url
+
+_broker_url  = _tls_url(config.REDIS_URL)
+_backend_url = _tls_url(config.REDIS_URL)
+
 celery_app = Celery(
     "ezapply",
-    broker=config.REDIS_URL,
-    backend=config.REDIS_URL,
+    broker=_broker_url,
+    backend=_backend_url,
     include=["tasks.pipeline_tasks"],
 )
 
@@ -28,7 +41,6 @@ celery_app.conf.update(
     accept_content=["json"],
     timezone="UTC",
     enable_utc=True,
-    # Prevent tasks from staying in memory after completion
     task_acks_late=True,
     worker_prefetch_multiplier=1,
 )

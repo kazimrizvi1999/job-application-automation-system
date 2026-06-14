@@ -25,10 +25,15 @@ logger = logging.getLogger(__name__)
 
 # ── Redis log publisher ────────────────────────────────────────────────────────
 
+def _get_redis():
+    import redis, ssl as _ssl
+    kwargs = {"ssl_cert_reqs": _ssl.CERT_NONE} if config.REDIS_URL.startswith("rediss://") else {}
+    return redis.from_url(config.REDIS_URL, **kwargs)
+
+
 def _publish(user_id: str, msg_type: str, msg: str) -> None:
     """Push a log message to the Redis pub/sub channel for this user."""
-    import redis
-    r = redis.from_url(config.REDIS_URL)
+    r = _get_redis()
     r.publish(f"logs:{user_id}", json.dumps({"type": msg_type, "msg": msg}))
 
 

@@ -42,8 +42,9 @@ def _skip_ngrok_warning(response):
 # ── Redis helper ──────────────────────────────────────────────────────────────
 
 def _redis():
-    import redis
-    return redis.from_url(config.REDIS_URL)
+    import redis, ssl
+    kwargs = {"ssl_cert_reqs": ssl.CERT_NONE} if config.REDIS_URL.startswith("rediss://") else {}
+    return redis.from_url(config.REDIS_URL, **kwargs)
 
 
 # ── Serialisation helpers ─────────────────────────────────────────────────────
@@ -378,8 +379,9 @@ def pipeline_logs():
     uid = current_user_id()
 
     def generate():
-        import redis
-        r      = redis.from_url(config.REDIS_URL)
+        import redis, ssl
+        kwargs = {"ssl_cert_reqs": ssl.CERT_NONE} if config.REDIS_URL.startswith("rediss://") else {}
+        r      = redis.from_url(config.REDIS_URL, **kwargs)
         pubsub = r.pubsub()
         pubsub.subscribe(f"logs:{uid}")
         yield 'data: {"type":"connected"}\n\n'
