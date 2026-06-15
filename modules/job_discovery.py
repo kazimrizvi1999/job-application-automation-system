@@ -66,10 +66,8 @@ def _save_job(session, raw: dict, user_id: str = "") -> Optional[Job]:
 
     # In multi-user mode, scope the lookup by user so different users can
     # independently track the same source job.
-    existing_query = session.query(Job).filter_by(job_id=job_id)
-    if user_id:
-        existing_query = existing_query.filter_by(user_id=user_id)
-    if existing_query.first():
+    # Check for existing job by job_id regardless of user_id to avoid duplicate key errors
+    if session.query(Job).filter_by(job_id=job_id).first():
         return None
 
     opt_ok, opt_reason = _opt_flag(raw.get("description", ""), raw["title"])
