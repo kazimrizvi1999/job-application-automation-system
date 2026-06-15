@@ -599,8 +599,11 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: li
     logger.info("─── Fetching from Simplify Jobs (internship aggregator) ───")
     all_raw.extend(_fetch_simplify_internships())
 
-    logger.info("─── LinkedIn internship-specific search ───")
-    all_raw.extend(_fetch_linkedin_internships())
+    if config.DISABLE_PLAYWRIGHT:
+        logger.info("─── LinkedIn scraping disabled (DISABLE_PLAYWRIGHT=true) ───")
+    else:
+        logger.info("─── LinkedIn internship-specific search ───")
+        all_raw.extend(_fetch_linkedin_internships())
 
     logger.info("─── Indeed internship search ───")
     all_raw.extend(_fetch_indeed_internships())
@@ -609,7 +612,8 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: li
     search_keywords = keywords if keywords else config.SEARCH_KEYWORDS
     for keyword in search_keywords:
         logger.info("─── Searching: %s ───", keyword)
-        all_raw.extend(_fetch_linkedin(keyword))
+        if not config.DISABLE_PLAYWRIGHT:
+            all_raw.extend(_fetch_linkedin(keyword))
         all_raw.extend(_fetch_indeed(keyword))
         all_raw.extend(_fetch_remotive(keyword))
         all_raw.extend(_fetch_jobicy(keyword))
