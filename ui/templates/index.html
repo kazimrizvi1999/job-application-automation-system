@@ -315,6 +315,16 @@
   <!-- ══════════════════ SECTION 1: JOBS ══════════════════ -->
   <section id="sec-jobs" class="active">
 
+    <!-- Onboarding banner (shown until API keys are saved) -->
+    <div id="onboarding-banner" style="display:none;background:linear-gradient(135deg,#1a56db,#7c3aed);border-radius:12px;padding:20px 24px;margin-bottom:16px;color:#fff">
+      <div style="font-size:1.1rem;font-weight:700;margin-bottom:6px">👋 Welcome to ezApply!</div>
+      <div style="font-size:0.88rem;opacity:0.92;margin-bottom:14px">To tailor resumes and send emails, you need to add your API keys. It takes 2 minutes.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button onclick="switchTab('settings',document.querySelectorAll('.tab')[2]);document.getElementById('onboarding-banner').style.display='none'" style="background:#fff;color:#1a56db;border:none;border-radius:8px;padding:8px 18px;font-weight:700;cursor:pointer;font-size:0.875rem">Go to Settings →</button>
+        <button onclick="document.getElementById('onboarding-banner').style.display='none'" style="background:rgba(255,255,255,0.15);color:#fff;border:1px solid rgba(255,255,255,0.3);border-radius:8px;padding:8px 18px;font-weight:600;cursor:pointer;font-size:0.875rem">Dismiss</button>
+      </div>
+    </div>
+
     <!-- Scrape Keywords Panel -->
     <div class="card" style="margin-bottom:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="toggleKeywords()">
@@ -725,9 +735,16 @@ function _showLogin() {
   document.getElementById('login-screen').classList.add('visible');
 }
 
-function _showApp() {
+async function _showApp() {
   document.getElementById('login-screen').classList.remove('visible');
   loadJobs();
+  // Show onboarding banner if no API keys configured yet
+  try {
+    const r = await authFetch('/api/settings/keys');
+    const k = await r.json();
+    const hasKeys = k.groq_api_key || k.gemini_api_key;
+    if (!hasKeys) document.getElementById('onboarding-banner').style.display = '';
+  } catch (_) {}
 }
 
 function switchAuthTab(mode, btn) {
