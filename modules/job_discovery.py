@@ -587,7 +587,7 @@ def _fetch_jsearch(keyword: str, user_keys: dict | None = None) -> list[dict]:
 
 # ── Main entry point ──────────────────────────────────────────────────────────
 
-def discover_jobs(user_id: str = "", user_keys: dict | None = None) -> list[str]:
+def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: list[str] | None = None) -> list[str]:
     """
     Fetch jobs from LinkedIn, Indeed, and supplemental APIs.
     Returns list of job_ids for newly saved OPT-compatible jobs.
@@ -607,8 +607,9 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None) -> list[str]
     logger.info("─── Indeed internship search ───")
     all_raw.extend(_fetch_indeed_internships())
 
-    # General keyword searches
-    for keyword in config.SEARCH_KEYWORDS:
+    # General keyword searches — use user's keywords if set, else global config
+    search_keywords = keywords if keywords else config.SEARCH_KEYWORDS
+    for keyword in search_keywords:
         logger.info("─── Searching: %s ───", keyword)
         all_raw.extend(_fetch_linkedin(keyword))
         all_raw.extend(_fetch_indeed(keyword))

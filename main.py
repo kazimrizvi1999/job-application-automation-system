@@ -50,9 +50,24 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
     user_keys = get_user_keys(user_id) if user_id else None
     logger.info("User keys loaded for user: %s", user_id or "anonymous")
 
+    # Load user-specific search keywords from DB
+    user_keywords = None
+    if user_id:
+        import json as _json
+        from database.models import UserSettings as _US
+        _s = get_session()
+        _row = _s.get(_US, user_id)
+        _s.close()
+        if _row and _row.search_keywords:
+            try:
+                user_keywords = _json.loads(_row.search_keywords)
+            except Exception:
+                pass
+    logger.info("Search keywords: %s", user_keywords or config.SEARCH_KEYWORDS)
+
     # 2. Discover jobs
     logger.info("\n[STEP 1] Discovering jobs...")
-    new_job_ids = discover_jobs(user_id=user_id, user_keys=user_keys)
+    new_job_ids = discover_jobs(user_id=user_id, user_keys=user_keys, keywords=user_keywords)
     logger.info("New jobs found: %d", len(new_job_ids))
 
     if not new_job_ids:
