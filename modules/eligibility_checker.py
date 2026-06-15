@@ -37,6 +37,30 @@ SKILL_KEYWORDS = {
 OPT_KEYWORDS_POSITIVE = config.OPT_POSITIVE_SIGNALS
 OPT_KEYWORDS_NEGATIVE = config.OPT_NEGATIVE_SIGNALS
 
+# Expanded sponsorship signal lists for check_sponsorship()
+SPONSORSHIP_POSITIVE = [
+    "will sponsor", "open to sponsorship", "visa sponsorship provided",
+    "provides visa sponsorship", "h1b", "h-1b", "h1-b",
+    "opt", "stem opt", "cpt", "f1", "f-1", "f-1 visa",
+    "sponsorship available", "visa support", "work authorization provided",
+    "immigration support", "will provide sponsorship", "sponsorship considered",
+    "open to all work authorizations", "all work authorization types considered",
+]
+
+SPONSORSHIP_NEGATIVE = [
+    "must be authorized to work", "no sponsorship available",
+    "no sponsorship", "will not sponsor", "cannot sponsor",
+    "us citizen or permanent resident only", "us citizens only",
+    "must be a us citizen", "permanent resident only",
+    "clearance required", "security clearance", "secret clearance",
+    "top secret clearance", "must hold active clearance",
+    "green card holder", "green card required",
+    "does not offer sponsorship", "not able to provide sponsorship",
+    "unable to offer sponsorship", "sponsorship is not available",
+]
+
+VISA_TYPES = ["opt", "cpt", "h1b", "h-1b", "f1", "f-1", "stem opt"]
+
 
 def _load_seniority_lists():
     import json
@@ -57,6 +81,102 @@ def _load_seniority_lists():
 SENIORITY_POSITIVE, SENIORITY_NEGATIVE = _load_seniority_lists()
 
 PREFERRED_INDUSTRIES = config.PREFERRED_INDUSTRIES
+
+CANDIDATE_PROFILE = {
+    "years_experience": 3,  # ~4 yrs total but overlapping/part-time; conservative estimate
+}
+
+# Hard-disqualifying keyword clusters — if 3+ from the same cluster appear in required skills,
+# the role is out of scope regardless of score.
+DISQUALIFYING_CLUSTERS = {
+    "deep_mlops":     ["spark", "hive", "airflow", "kubernetes", "mlops", "scala", "hadoop", "flink"],
+    "infrastructure": ["terraform", "ansible", "puppet", "chef", "sre", "site reliability", "devops", "linux kernel"],
+    "data_eng_heavy": ["databricks", "redshift", "snowflake", "dbt", "etl pipeline", "data warehouse", "kafka"],
+}
+
+SWEET_SPOT_TITLE_KEYWORDS = [
+    "full-stack", "full stack", "software engineer", "ai engineer",
+    "ml engineer", "machine learning engineer", "web developer",
+    "backend engineer", "frontend engineer", "llm", "generative ai", "rag",
+]
+
+SWEET_SPOT_BODY_KEYWORDS = [
+    "llm", "large language model", "generative ai", "rag", "langchain",
+    "react", "node.js", "python", "full stack", "full-stack",
+]
+
+
+def check_sponsorship(job: "Job") -> dict:  # noqa: F821
+    """
+    Score a job's visa/sponsorship signals. Returns:
+      sponsorship_score: int (+1 per positive signal, -1 per negative)
+      recommendation: "apply" | "skip" | "check manually"
+      positive_signals: list of matched positive keywords
+      negative_signals: list of matched negative keywords
+      visa_types_mentioned: list of visa types found in the text
+    """
+    text = f"{job.title} {job.description or ''}".lower()
+    score = 0
+    matched_positive = []
+    matched_negative = []
+
+    for kw in SPONSORSHIP_POSITIVE:
+        if kw in text:
+            score += 1
+            matched_positive.append(kw)
+
+    for kw in SPONSORSHIP_NEGATIVE:
+        if kw in text:
+            score -= 1
+            matched_negative.append(kw)
+
+    if score > 0:
+        recommendation = "apply"
+    elif score < 0:
+        recommendation = "skip"
+    else:
+        recommendation = "check manually"
+
+    return {
+        "sponsorship_score": score,
+        "recommendation": recommendation,
+        "positive_signals": matched_positive,
+        "negative_signals": matched_negative,
+        "visa_types_mentioned": [v for v in VISA_TYPES if v in text],
+    }
+
+
+def is_good_fit(job: "Job") -> dict:  # noqa: F821
+    """Hard pre-filter before scoring. Returns instantly on disqualifying signals."""
+    title = job.title.lower()
+    description = (job.description or "").lower()
+    combined = f"{title} {description}"
+
+    red_flags = []
+
+    # Years of experience: extract from description with regex (e.g. "5+ years", "3-5 years")
+    years_matches = re.findall(r"(\d+)\+?\s*(?:to\s*\d+\s*)?years?\s+(?:of\s+)?experience", combined)
+    if years_matches:
+        required_years = max(int(y) for y in years_matches)
+        if required_years > CANDIDATE_PROFILE["years_experience"] + 1:  # +1 tolerance
+            red_flags.append(f"Requires {required_years}+ yrs experience, candidate has {CANDIDATE_PROFILE['years_experience']}")
+
+    # Disqualifying skill clusters — check against full description text, case-insensitive
+    for cluster_name, cluster_keywords in DISQUALIFYING_CLUSTERS.items():
+        matches = [k for k in cluster_keywords if re.search(r"\b" + re.escape(k) + r"\b", combined)]
+        if len(matches) >= 3:
+            red_flags.append(f"Out-of-scope cluster '{cluster_name}': {matches}")
+
+    # Sweet spot detection — title OR body
+    title_match = any(k in title for k in SWEET_SPOT_TITLE_KEYWORDS)
+    body_match  = any(k in description for k in SWEET_SPOT_BODY_KEYWORDS)
+
+    return {
+        "apply": len(red_flags) == 0,
+        "red_flags": red_flags,
+        "sweet_spot_match": title_match or body_match,
+        "recommendation": "SKIP" if red_flags else "APPLY",
+    }
 
 
 def _score_skills(text: str) -> tuple[float, dict]:
@@ -143,7 +263,7 @@ def score_job(job: Job) -> dict:
     return breakdown
 
 
-def check_eligibility(job_ids: list[str]) -> tuple[list[str], list[str]]:
+def check_eligibility(job_ids: list[str], user_id: str = "") -> tuple[list[str], list[str]]:
     """Score all pending jobs by ID. Returns (qualified_ids, skipped_ids)."""
     session = get_session()
     qualified = []
@@ -155,6 +275,18 @@ def check_eligibility(job_ids: list[str]) -> tuple[list[str], list[str]]:
     ).all()
 
     for job in db_jobs:
+        # Hard pre-filter — skip before scoring if role is clearly out of scope
+        fit = is_good_fit(job)
+        if not fit["apply"]:
+            job.status = "skipped"
+            job.match_score = 0
+            job.skip_reason = "Hard filter: " + " | ".join(fit["red_flags"])
+            skipped.append(job.job_id)
+            logger.info("SKIP [hard] %s @ %s — %s", job.title, job.company, job.skip_reason)
+            session.add(ApplicationLog(job_id=job.job_id, event="scored",
+                                       detail=f"Hard skip: {job.skip_reason}"))
+            continue
+
         breakdown = score_job(job)
         score = breakdown["total"]
 
@@ -164,7 +296,8 @@ def check_eligibility(job_ids: list[str]) -> tuple[list[str], list[str]]:
         if score >= config.MIN_MATCH_SCORE:
             job.status = "qualified"
             qualified.append(job.job_id)
-            logger.info("QUALIFIED [%.0f] %s @ %s", score, job.title, job.company)
+            logger.info("QUALIFIED [%.0f] %s @ %s%s", score, job.title, job.company,
+                        " [sweet spot]" if fit["sweet_spot_match"] else "")
         else:
             job.status = "skipped"
             reasons = [

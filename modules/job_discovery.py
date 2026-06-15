@@ -133,8 +133,14 @@ def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
         job_id = _user_job_id(user_id, rj.url, rj.title, rj.company)
         if session.query(Job).filter_by(job_id=job_id).first():
             continue
-        # Also skip if user already has this URL saved under the old job_id format
-        if session.query(Job).filter_by(url=rj.url, user_id=user_id).first():
+        # Check by URL — covers old-format job_ids and previous runs
+        existing = session.query(Job).filter_by(url=rj.url, user_id=user_id).first()
+        if existing:
+            # Re-queue if it was saved but never scored (legacy skipped from old OPT pre-filter)
+            if existing.status == "skipped" and not existing.match_score:
+                existing.status = "pending"
+                session.commit()
+                new_ids.append(existing.job_id)
             continue
 
         easy_apply_val = bool(rj.easy_apply) if rj.easy_apply is not None else None
