@@ -347,7 +347,7 @@ def run_pipeline():
     missing = []
     if mode in ("full", "tailor") and not keys.get("groq_api_key") and not keys.get("gemini_api_key"):
         missing.append("Groq or Gemini API key (for AI resume tailoring)")
-    if mode in ("full", "discover") and not keys.get("rapidapi_key"):
+    if mode == "full" and not keys.get("rapidapi_key"):
         missing.append("RapidAPI key (for job scraping)")
     if missing:
         return jsonify({
