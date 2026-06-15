@@ -137,7 +137,6 @@ def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
         if session.query(Job).filter_by(url=rj.url, user_id=user_id).first():
             continue
 
-        opt_ok, opt_reason = _opt_flag(rj.description or "", rj.title)
         easy_apply_val = bool(rj.easy_apply) if rj.easy_apply is not None else None
 
         job = Job(
@@ -150,9 +149,7 @@ def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
             description=rj.description or "",
             date_posted=rj.date_posted,
             source=rj.source,
-            opt_compatible=opt_ok,
-            opt_flag_reason=opt_reason,
-            status="pending" if opt_ok else "skipped",
+            status="pending",
             easy_apply=easy_apply_val,
         )
         session.add(job)
@@ -160,16 +157,13 @@ def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
             job_id=job_id,
             user_id=user_id,
             event="found",
-            detail=f"Source: {rj.source}. OPT={opt_ok}. {opt_reason}",
+            detail=f"Source: {rj.source}.",
         ))
         session.commit()
 
-        if opt_ok:
-            new_ids.append(job_id)
-            logger.info("NEW  [%-12s] %s @ %s | %s",
-                        (rj.source or "")[:12], rj.title, rj.company, rj.location or "")
-        else:
-            logger.info("SKIP(OPT) %s @ %s — %s", rj.title, rj.company, opt_reason)
+        new_ids.append(job_id)
+        logger.info("NEW  [%-12s] %s @ %s | %s",
+                    (rj.source or "")[:12], rj.title, rj.company, rj.location or "")
 
     return new_ids
 

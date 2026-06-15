@@ -1478,11 +1478,9 @@ async function runPipeline() {
       document.getElementById('pipeline-indicator').classList.remove('active');
       loadPipelineStats();
       sse.close();
-      if (d.type === 'done') {
-        // Reset filter to "all" and reload so newly scraped jobs are visible
-        document.getElementById('jobs-status').value = 'all';
-        loadJobs();
-      }
+      // Always reload jobs so user sees current state regardless of outcome
+      document.getElementById('jobs-status').value = 'all';
+      loadJobs();
     }
   };
 }

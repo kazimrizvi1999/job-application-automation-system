@@ -154,6 +154,7 @@ if __name__ == "__main__":
         setup_logging()
         init_db()
         jobs = discover_jobs(user_id=user_id)
-        check_eligibility(jobs, user_id=user_id)
+        if jobs:
+            check_eligibility(jobs, user_id=user_id)
     else:
         run_pipeline(auto_apply=not args.no_apply, user_id=user_id)
