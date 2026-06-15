@@ -108,90 +108,66 @@ def _save_job(session, raw: dict, user_id: str = "") -> Optional[Job]:
     return job
 
 
-# ── Source: LinkedIn (Playwright scraper, no login needed) ────────────────────
+# ── Source: LinkedIn via Apify (curious_coder/linkedin-jobs-scraper) ──────────
 
-def _fetch_linkedin(keyword: str) -> list[dict]:
-    """Scrape LinkedIn public job search page."""
+def _apify_linkedin(search_urls: list[str], count: int = 50, source_tag: str = "linkedin") -> list[dict]:
+    """Call Apify LinkedIn Jobs Scraper actor and return normalized job dicts."""
+    if not config.APIFY_API_KEY:
+        logger.warning("APIFY_API_KEY not set — skipping LinkedIn via Apify")
+        return []
     results = []
     try:
-        from playwright.sync_api import sync_playwright
-
-        is_intern = any(w in keyword.lower() for w in ["intern", "internship"])
-
-        search_url = (
-            "https://www.linkedin.com/jobs/search/?"
-            f"keywords={quote_plus(keyword)}"
-            "&location=United%20States"
-            "&geoId=103644278"
-            "&f_TPR=r604800"    # last 7 days
-            + ("&f_JT=I" if is_intern else "&f_JT=F%2CP%2CI")
-            + "&f_LF=f_EA"      # Easy Apply only
-            + "&sortBy=DD"
+        resp = requests.post(
+            "https://api.apify.com/v2/acts/curious_coder~linkedin-jobs-scraper/run-sync-get-dataset-items",
+            params={"token": config.APIFY_API_KEY, "timeout": 120, "memory": 256},
+            json={"urls": search_urls, "count": count, "scrapeCompany": False},
+            timeout=150,
         )
-
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
-            page = browser.new_page(user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/120.0.0.0 Safari/537.36"
-            ))
-            page.goto(search_url, timeout=30000)
-            page.wait_for_timeout(3000)
-
-            # Scroll to load more results
-            for _ in range(3):
-                page.keyboard.press("End")
-                page.wait_for_timeout(1500)
-
-            cards = page.query_selector_all("div.base-card")
-            if not cards:
-                cards = page.query_selector_all("li.jobs-search-results__list-item")
-
-            for card in cards[:40]:
-                try:
-                    title_el = card.query_selector("h3.base-search-card__title, h3.job-card-container__title")
-                    company_el = card.query_selector("h4.base-search-card__subtitle, h4.job-card-container__company-name")
-                    location_el = card.query_selector("span.job-search-card__location, span.job-card-container__metadata-item")
-                    link_el = card.query_selector("a.base-card__full-link, a.job-card-container__link")
-                    date_el = card.query_selector("time")
-
-                    title = title_el.inner_text().strip() if title_el else ""
-                    company = company_el.inner_text().strip() if company_el else ""
-                    location = location_el.inner_text().strip() if location_el else ""
-                    url = link_el.get_attribute("href") if link_el else ""
-                    if url and "?" in url:
-                        url = url.split("?")[0]
-
-                    date_str = date_el.get_attribute("datetime") if date_el else ""
-                    posted = None
-                    if date_str:
-                        try:
-                            posted = datetime.fromisoformat(date_str)
-                        except ValueError:
-                            pass
-
-                    if title and company and url:
-                        results.append({
-                            "title": title,
-                            "company": company,
-                            "location": location,
-                            "url": url,
-                            "description": f"{title} {company} {location}",
-                            "date_posted": posted,
-                            "source": "linkedin",
-                            "easy_apply": True,  # guaranteed by f_LF=f_EA filter
-                        })
-                except Exception:
-                    continue
-
-            browser.close()
-
+        resp.raise_for_status()
+        for item in resp.json():
+            try:
+                title   = item.get("title") or item.get("jobTitle", "")
+                company = item.get("companyName") or item.get("company", "")
+                location = item.get("location", "")
+                url     = item.get("jobUrl") or item.get("url", "")
+                if url and "?" in url:
+                    url = url.split("?")[0]
+                posted_str = item.get("postedAt") or item.get("publishedAt") or ""
+                posted = None
+                if posted_str:
+                    try:
+                        posted = datetime.fromisoformat(posted_str[:19])
+                    except (ValueError, TypeError):
+                        pass
+                if title and company and url:
+                    results.append({
+                        "title": title,
+                        "company": company,
+                        "location": location,
+                        "url": url,
+                        "description": item.get("description") or f"{title} {company} {location}",
+                        "date_posted": posted,
+                        "source": source_tag,
+                        "easy_apply": True,
+                    })
+            except Exception:
+                continue
     except Exception as e:
-        logger.warning("LinkedIn scrape failed for '%s': %s", keyword, e)
-
-    logger.info("LinkedIn: %d listings for '%s'", len(results), keyword)
+        logger.warning("Apify LinkedIn scrape failed: %s", e)
+    logger.info("Apify LinkedIn (%s): %d listings", source_tag, len(results))
     return results
+
+
+def _fetch_linkedin(keyword: str) -> list[dict]:
+    is_intern = any(w in keyword.lower() for w in ["intern", "internship"])
+    job_type  = "&f_JT=I" if is_intern else "&f_JT=F%2CP%2CI"
+    url = (
+        "https://www.linkedin.com/jobs/search/?"
+        f"keywords={quote_plus(keyword)}"
+        "&location=United%20States&geoId=103644278"
+        "&f_TPR=r604800" + job_type + "&f_LF=f_EA&sortBy=DD"
+    )
+    return _apify_linkedin([url], count=40, source_tag="linkedin")
 
 
 # ── Source: Indeed (RSS feed — reliable, no JS needed) ────────────────────────
@@ -398,11 +374,9 @@ def _fetch_simplify_internships() -> list[dict]:
     return results
 
 
-# ── Source: LinkedIn dedicated internship search ───────────────────────────────
+# ── Source: LinkedIn internship search via Apify ──────────────────────────────
 
 def _fetch_linkedin_internships() -> list[dict]:
-    """Dedicated LinkedIn search filtered to internship job type only."""
-    results = []
     intern_keywords = [
         "Software Engineering Intern",
         "AI Intern",
@@ -410,74 +384,14 @@ def _fetch_linkedin_internships() -> list[dict]:
         "SWE Intern",
         "Software Developer Intern",
     ]
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
-            page = browser.new_page(user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/120.0.0.0 Safari/537.36"
-            ))
-            for kw in intern_keywords:
-                try:
-                    url = (
-                        "https://www.linkedin.com/jobs/search/?"
-                        f"keywords={quote_plus(kw)}"
-                        "&location=United%20States"
-                        "&geoId=103644278"
-                        "&f_JT=I"          # Internship ONLY
-                        "&f_TPR=r604800"   # last 7 days
-                        "&f_LF=f_EA"       # Easy Apply ONLY
-                        "&sortBy=DD"
-                    )
-                    page.goto(url, timeout=30000)
-                    page.wait_for_timeout(3000)
-                    for _ in range(2):
-                        page.keyboard.press("End")
-                        page.wait_for_timeout(1500)
-
-                    cards = page.query_selector_all("div.base-card, li.jobs-search-results__list-item")
-                    for card in cards[:25]:
-                        try:
-                            title_el = card.query_selector("h3.base-search-card__title, h3.job-card-container__title")
-                            company_el = card.query_selector("h4.base-search-card__subtitle, h4.job-card-container__company-name")
-                            location_el = card.query_selector("span.job-search-card__location")
-                            link_el = card.query_selector("a.base-card__full-link, a.job-card-container__link")
-                            date_el = card.query_selector("time")
-                            title = title_el.inner_text().strip() if title_el else ""
-                            company = company_el.inner_text().strip() if company_el else ""
-                            location = location_el.inner_text().strip() if location_el else ""
-                            url_apply = link_el.get_attribute("href").split("?")[0] if link_el else ""
-                            date_str = date_el.get_attribute("datetime") if date_el else ""
-                            posted = None
-                            if date_str:
-                                try:
-                                    posted = datetime.fromisoformat(date_str)
-                                except ValueError:
-                                    pass
-                            if title and company and url_apply:
-                                results.append({
-                                    "title": title,
-                                    "company": company,
-                                    "location": location,
-                                    "url": url_apply,
-                                    "description": f"{title} at {company}. {location}. Internship position.",
-                                    "date_posted": posted,
-                                    "source": "linkedin-intern",
-                                    "easy_apply": True,  # guaranteed by f_LF=f_EA filter
-                                })
-                        except Exception:
-                            continue
-                    time.sleep(2)
-                except Exception as e:
-                    logger.warning("LinkedIn intern search failed for '%s': %s", kw, e)
-            browser.close()
-    except Exception as e:
-        logger.warning("LinkedIn internship scraper failed: %s", e)
-
-    logger.info("LinkedIn internships: %d listings", len(results))
-    return results
+    urls = [
+        "https://www.linkedin.com/jobs/search/?"
+        f"keywords={quote_plus(kw)}"
+        "&location=United%20States&geoId=103644278"
+        "&f_JT=I&f_TPR=r604800&f_LF=f_EA&sortBy=DD"
+        for kw in intern_keywords
+    ]
+    return _apify_linkedin(urls, count=100, source_tag="linkedin-intern")
 
 
 # ── Source: Indeed internship search ──────────────────────────────────────────
@@ -599,11 +513,8 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: li
     logger.info("─── Fetching from Simplify Jobs (internship aggregator) ───")
     all_raw.extend(_fetch_simplify_internships())
 
-    if config.DISABLE_PLAYWRIGHT:
-        logger.info("─── LinkedIn scraping disabled (DISABLE_PLAYWRIGHT=true) ───")
-    else:
-        logger.info("─── LinkedIn internship-specific search ───")
-        all_raw.extend(_fetch_linkedin_internships())
+    logger.info("─── LinkedIn internship-specific search (Apify) ───")
+    all_raw.extend(_fetch_linkedin_internships())
 
     logger.info("─── Indeed internship search ───")
     all_raw.extend(_fetch_indeed_internships())
@@ -612,8 +523,7 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: li
     search_keywords = keywords if keywords else config.SEARCH_KEYWORDS
     for keyword in search_keywords:
         logger.info("─── Searching: %s ───", keyword)
-        if not config.DISABLE_PLAYWRIGHT:
-            all_raw.extend(_fetch_linkedin(keyword))
+        all_raw.extend(_fetch_linkedin(keyword))
         all_raw.extend(_fetch_indeed(keyword))
         all_raw.extend(_fetch_remotive(keyword))
         all_raw.extend(_fetch_jobicy(keyword))
