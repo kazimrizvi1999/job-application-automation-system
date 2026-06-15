@@ -377,8 +377,8 @@
       <div class="toolbar">
         <input type="text" id="jobs-search" placeholder="Search title, company, location…" oninput="filterJobs()" style="flex:2;min-width:200px"/>
         <select id="jobs-status" onchange="filterJobs()">
-          <option value="all">All Statuses</option>
-          <option value="qualified" selected>Qualified</option>
+          <option value="all" selected>All Statuses</option>
+          <option value="qualified">Qualified</option>
           <option value="applied">Applied</option>
           <option value="pending">Pending</option>
           <option value="manual_required">Manual Required</option>
@@ -1478,6 +1478,11 @@ async function runPipeline() {
       document.getElementById('pipeline-indicator').classList.remove('active');
       loadPipelineStats();
       sse.close();
+      if (d.type === 'done') {
+        // Reset filter to "all" and reload so newly scraped jobs are visible
+        document.getElementById('jobs-status').value = 'all';
+        loadJobs();
+      }
     }
   };
 }
