@@ -133,6 +133,9 @@ def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
         job_id = _user_job_id(user_id, rj.url, rj.title, rj.company)
         if session.query(Job).filter_by(job_id=job_id).first():
             continue
+        # Also skip if user already has this URL saved under the old job_id format
+        if session.query(Job).filter_by(url=rj.url, user_id=user_id).first():
+            continue
 
         opt_ok, opt_reason = _opt_flag(rj.description or "", rj.title)
         easy_apply_val = bool(rj.easy_apply) if rj.easy_apply is not None else None
