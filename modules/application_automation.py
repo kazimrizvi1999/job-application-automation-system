@@ -8,11 +8,24 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
+try:
+    from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
+except ImportError:
+    sync_playwright = None
+    PWTimeout = Exception
 
 import config
 from database.db import get_session
 from database.models import Job, ApplicationLog
+
+_contact_cache: dict | None = None
+
+
+def _get_contact() -> dict:
+    global _contact_cache
+    if _contact_cache is None:
+        _contact_cache = config.get_contact()
+    return _contact_cache
 
 logger = logging.getLogger(__name__)
 
@@ -65,17 +78,18 @@ def _apply_indeed_easy(page, job: Job):
     while steps < 10:
         steps += 1
         # Fill contact info if prompted
+        _c = _get_contact()
         name_field = page.query_selector("input[name='name'], input[id*='applicant.name']")
         if name_field and not name_field.input_value():
-            name_field.fill("Kazim Raza")
+            name_field.fill(_c.get("name", ""))
 
         email_field = page.query_selector("input[type='email']")
         if email_field and not email_field.input_value():
-            email_field.fill(config.EMAIL_SENDER)
+            email_field.fill(_c.get("email", "") or config.EMAIL_SENDER)
 
         phone_field = page.query_selector("input[type='tel']")
         if phone_field and not phone_field.input_value():
-            phone_field.fill("2242620563")
+            phone_field.fill(_c.get("phone", "").replace("-", "").replace(" ", ""))
 
         # Upload resume if prompted
         resume_upload = page.query_selector("input[type='file']")
@@ -141,7 +155,8 @@ def _apply_linkedin_easy(page, job: Job):
         # Fill phone if empty
         phone_field = page.query_selector("input[id*='phoneNumber']")
         if phone_field and not phone_field.input_value():
-            phone_field.fill("2242620563")
+            _c = _get_contact()
+            phone_field.fill(_c.get("phone", "").replace("-", "").replace(" ", ""))
 
         # Handle work authorization radio buttons
         for text in ["Yes", "I do not require sponsorship", "No"]:
