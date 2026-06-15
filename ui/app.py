@@ -402,23 +402,28 @@ def pipeline_logs():
         pubsub.subscribe(f"logs:{uid}")
         yield 'data: {"type":"connected"}\n\n'
 
-        for message in pubsub.listen():
-            if message["type"] != "message":
-                continue
-            raw  = message["data"]
-            text = raw.decode() if isinstance(raw, bytes) else raw
-            yield f"data: {text}\n\n"
+        try:
+            for message in pubsub.listen():
+                if message["type"] != "message":
+                    continue
+                raw  = message["data"]
+                text = raw.decode() if isinstance(raw, bytes) else raw
+                yield f"data: {text}\n\n"
+                try:
+                    item = json.loads(text)
+                    if item.get("type") in ("done", "error"):
+                        r2 = redis.from_url(config.REDIS_URL)
+                        r2.delete(f"pipeline_running:{uid}")
+                        break
+                except json.JSONDecodeError:
+                    pass
+        except Exception:
+            yield 'data: {"type":"error","message":"Log stream disconnected"}\n\n'
+        finally:
             try:
-                item = json.loads(text)
-                if item.get("type") in ("done", "error"):
-                    # Clear running flag when pipeline finishes
-                    r2 = redis.from_url(config.REDIS_URL)
-                    r2.delete(f"pipeline_running:{uid}")
-                    break
-            except json.JSONDecodeError:
+                pubsub.unsubscribe()
+            except Exception:
                 pass
-
-        pubsub.unsubscribe()
 
     return Response(
         generate(),
