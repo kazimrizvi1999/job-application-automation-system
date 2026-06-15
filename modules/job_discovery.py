@@ -16,7 +16,7 @@ import requests
 
 import config
 from database.db import get_session
-from database.models import Job, ApplicationLog
+from database.models import Job, ApplicationLog, RawJob, ScrapeCache
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +25,17 @@ _GERMAN_PATTERN = re.compile(r"\(m/w/d\)|\(w/m/d\)|\(f/m/d\)|\(mwd\)", re.IGNORE
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
-def _make_job_id(url: str, title: str, company: str) -> str:
-    raw = f"{url}{title}{company}"
-    return hashlib.md5(raw.encode()).hexdigest()[:16]
+POOL_MAX_AGE_HOURS = 48
+
+
+def _source_hash(url: str, title: str, company: str) -> str:
+    """Global dedup key for the raw_jobs pool."""
+    return hashlib.md5(f"{url}{title}{company}".encode()).hexdigest()[:16]
+
+
+def _user_job_id(user_id: str, url: str, title: str, company: str) -> str:
+    """Per-user job pk — same source listing gets a unique row per user."""
+    return hashlib.md5(f"{user_id}{url}{title}{company}".encode()).hexdigest()[:16]
 
 
 def _is_non_us(title: str, location: str) -> bool:
@@ -56,56 +64,111 @@ def _opt_flag(description: str, title: str) -> tuple[bool, str]:
     return True, "no_mention"
 
 
-def _save_job(session, raw: dict, user_id: str = "") -> Optional[Job]:
-    if not raw.get("title") or not raw.get("url"):
-        return None
-    if _is_non_us(raw.get("title", ""), raw.get("location", "")):
-        return None
+def _is_fresh(session, cache_key: str) -> bool:
+    """Return True if this source/keyword was scraped within POOL_MAX_AGE_HOURS."""
+    row = session.query(ScrapeCache).filter_by(cache_key=cache_key).first()
+    if not row:
+        return False
+    age = datetime.utcnow() - row.last_scraped.replace(tzinfo=None)
+    return age.total_seconds() < POOL_MAX_AGE_HOURS * 3600
 
-    job_id = _make_job_id(raw["url"], raw["title"], raw["company"])
 
-    # In multi-user mode, scope the lookup by user so different users can
-    # independently track the same source job.
-    # Check for existing job by job_id regardless of user_id to avoid duplicate key errors
-    if session.query(Job).filter_by(job_id=job_id).first():
-        return None
+def _mark_scraped(session, cache_key: str, count: int) -> None:
+    row = session.query(ScrapeCache).filter_by(cache_key=cache_key).first()
+    if row:
+        row.last_scraped = datetime.utcnow()
+        row.job_count = count
+    else:
+        session.add(ScrapeCache(
+            cache_key=cache_key,
+            last_scraped=datetime.utcnow(),
+            job_count=count,
+        ))
+    session.commit()
 
-    opt_ok, opt_reason = _opt_flag(raw.get("description", ""), raw["title"])
 
-    raw_ea = raw.get("easy_apply")
-    easy_apply_val = bool(raw_ea) if raw_ea is not None else None
+def _save_to_pool(session, raw: dict) -> bool:
+    """Upsert one raw listing into the global pool. Returns True if newly added."""
+    url     = raw.get("url", "")
+    title   = raw.get("title", "")
+    company = raw.get("company", "")
+    if not url or not title:
+        return False
+    if _is_non_us(title, raw.get("location", "")):
+        return False
 
-    job = Job(
-        job_id=job_id,
-        user_id=user_id,
-        title=raw["title"],
-        company=raw["company"],
+    sh = _source_hash(url, title, company)
+    if session.query(RawJob).filter_by(source_hash=sh).first():
+        return False
+
+    session.add(RawJob(
+        source_hash=sh,
+        url=url,
+        title=title,
+        company=company,
         location=raw.get("location", ""),
-        url=raw["url"],
         description=raw.get("description", ""),
         date_posted=raw.get("date_posted"),
         source=raw.get("source", "unknown"),
-        opt_compatible=opt_ok,
-        opt_flag_reason=opt_reason,
-        status="pending" if opt_ok else "skipped",
-        easy_apply=easy_apply_val,
-    )
-    session.add(job)
-    session.add(ApplicationLog(
-        job_id=job_id,
-        user_id=user_id,
-        event="found",
-        detail=f"Source: {raw.get('source')}. OPT={opt_ok}. {opt_reason}",
+        easy_apply=bool(raw["easy_apply"]) if raw.get("easy_apply") is not None else None,
+        scraped_at=datetime.utcnow(),
     ))
     session.commit()
+    return True
 
-    if not opt_ok:
-        logger.info("SKIP(OPT) %s @ %s — %s", raw["title"], raw["company"], opt_reason)
-        return None
 
-    logger.info("NEW  [%-12s] %s @ %s | %s", raw.get("source", "")[:12],
-                raw["title"], raw["company"], raw.get("location", ""))
-    return job
+def _get_pool_jobs(session) -> list:
+    """Return all raw_jobs scraped within POOL_MAX_AGE_HOURS."""
+    cutoff = datetime.utcnow() - timedelta(hours=POOL_MAX_AGE_HOURS)
+    return session.query(RawJob).filter(RawJob.scraped_at >= cutoff).all()
+
+
+def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
+    """
+    Copy pool listings into the user's jobs table with per-user scoring.
+    Skips listings the user already has. Returns list of newly added job_ids.
+    """
+    new_ids: list[str] = []
+    for rj in pool_jobs:
+        job_id = _user_job_id(user_id, rj.url, rj.title, rj.company)
+        if session.query(Job).filter_by(job_id=job_id).first():
+            continue
+
+        opt_ok, opt_reason = _opt_flag(rj.description or "", rj.title)
+        easy_apply_val = bool(rj.easy_apply) if rj.easy_apply is not None else None
+
+        job = Job(
+            job_id=job_id,
+            user_id=user_id,
+            title=rj.title,
+            company=rj.company,
+            location=rj.location or "",
+            url=rj.url,
+            description=rj.description or "",
+            date_posted=rj.date_posted,
+            source=rj.source,
+            opt_compatible=opt_ok,
+            opt_flag_reason=opt_reason,
+            status="pending" if opt_ok else "skipped",
+            easy_apply=easy_apply_val,
+        )
+        session.add(job)
+        session.add(ApplicationLog(
+            job_id=job_id,
+            user_id=user_id,
+            event="found",
+            detail=f"Source: {rj.source}. OPT={opt_ok}. {opt_reason}",
+        ))
+        session.commit()
+
+        if opt_ok:
+            new_ids.append(job_id)
+            logger.info("NEW  [%-12s] %s @ %s | %s",
+                        (rj.source or "")[:12], rj.title, rj.company, rj.location or "")
+        else:
+            logger.info("SKIP(OPT) %s @ %s — %s", rj.title, rj.company, opt_reason)
+
+    return new_ids
 
 
 # ── Source: LinkedIn via Apify (curious_coder/linkedin-jobs-scraper) ──────────
@@ -501,48 +564,68 @@ def _fetch_jsearch(keyword: str, user_keys: dict | None = None) -> list[dict]:
 
 def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: list[str] | None = None) -> list[str]:
     """
-    Fetch jobs from LinkedIn, Indeed, and supplemental APIs.
-    Returns list of job_ids for newly saved OPT-compatible jobs.
-    All saved jobs are tagged with user_id for multi-tenant isolation.
+    Phase 1 — Scrape stale sources into the global raw_jobs pool.
+    Phase 2 — Assign pool listings to this user (score + copy to jobs table).
+
+    Skips scraping any source/keyword that was fetched within POOL_MAX_AGE_HOURS.
+    Returns list of job_ids for newly assigned OPT-compatible jobs for this user.
     """
     session = get_session()
-    new_job_ids: list[str] = []
-    all_raw: list[dict] = []
-
-    # Dedicated internship sources first
-    logger.info("─── Fetching from Simplify Jobs (internship aggregator) ───")
-    all_raw.extend(_fetch_simplify_internships())
-
-    logger.info("─── LinkedIn internship-specific search (Apify) ───")
-    all_raw.extend(_fetch_linkedin_internships())
-
-    logger.info("─── Indeed internship search ───")
-    all_raw.extend(_fetch_indeed_internships())
-
-    # General keyword searches — use user's keywords if set, else global config
     search_keywords = keywords if keywords else config.SEARCH_KEYWORDS
+
+    # ── Phase 1: fill the pool ────────────────────────────────────────────────
+
+    if not _is_fresh(session, "__simplify__"):
+        logger.info("─── Simplify Jobs (cache miss — scraping) ───")
+        raw = _fetch_simplify_internships()
+        added = sum(_save_to_pool(session, r) for r in raw)
+        _mark_scraped(session, "__simplify__", added)
+        logger.info("Simplify: %d new in pool (of %d fetched)", added, len(raw))
+    else:
+        logger.info("─── Simplify Jobs (cache hit — reusing pool) ───")
+
+    if not _is_fresh(session, "__linkedin_intern__"):
+        logger.info("─── LinkedIn internships (cache miss — scraping) ───")
+        raw = _fetch_linkedin_internships()
+        added = sum(_save_to_pool(session, r) for r in raw)
+        _mark_scraped(session, "__linkedin_intern__", added)
+        logger.info("LinkedIn-intern: %d new in pool (of %d fetched)", added, len(raw))
+    else:
+        logger.info("─── LinkedIn internships (cache hit — reusing pool) ───")
+
+    if not _is_fresh(session, "__indeed_intern__"):
+        logger.info("─── Indeed internships (cache miss — scraping) ───")
+        raw = _fetch_indeed_internships()
+        added = sum(_save_to_pool(session, r) for r in raw)
+        _mark_scraped(session, "__indeed_intern__", added)
+    else:
+        logger.info("─── Indeed internships (cache hit — reusing pool) ───")
+
     for keyword in search_keywords:
-        logger.info("─── Searching: %s ───", keyword)
-        all_raw.extend(_fetch_linkedin(keyword))
-        all_raw.extend(_fetch_indeed(keyword))
-        all_raw.extend(_fetch_remotive(keyword))
-        all_raw.extend(_fetch_jobicy(keyword))
-        all_raw.extend(_fetch_jsearch(keyword, user_keys=user_keys))
-        time.sleep(1)
+        cache_key = f"kw:{keyword}"
+        if not _is_fresh(session, cache_key):
+            logger.info("─── Scraping keyword: %s ───", keyword)
+            all_raw: list[dict] = []
+            all_raw.extend(_fetch_linkedin(keyword))
+            all_raw.extend(_fetch_indeed(keyword))
+            all_raw.extend(_fetch_remotive(keyword))
+            all_raw.extend(_fetch_jobicy(keyword))
+            all_raw.extend(_fetch_jsearch(keyword, user_keys=user_keys))
+            added = sum(_save_to_pool(session, r) for r in all_raw)
+            _mark_scraped(session, cache_key, added)
+            logger.info("Keyword '%s': %d new in pool (of %d fetched)", keyword, added, len(all_raw))
+            time.sleep(1)
+        else:
+            logger.info("─── %s (cache hit — reusing pool) ───", keyword)
 
-    logger.info("Total raw listings fetched: %d", len(all_raw))
+    # ── Phase 2: assign pool to this user ─────────────────────────────────────
 
-    seen_urls: set[str] = set()
-    for raw in all_raw:
-        url = raw.get("url", "")
-        if url in seen_urls:
-            continue
-        seen_urls.add(url)
+    pool_jobs = _get_pool_jobs(session)
+    logger.info("Pool size (last %dh): %d listings — assigning to user %s",
+                POOL_MAX_AGE_HOURS, len(pool_jobs), user_id or "anon")
 
-        job = _save_job(session, raw, user_id=user_id)
-        if job:
-            new_job_ids.append(job.job_id)
-
+    new_job_ids = _assign_to_user(session, pool_jobs, user_id)
     session.close()
-    logger.info("New OPT-compatible jobs saved: %d", len(new_job_ids))
+
+    logger.info("New jobs assigned to user: %d", len(new_job_ids))
     return new_job_ids

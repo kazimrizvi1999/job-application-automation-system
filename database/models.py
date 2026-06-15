@@ -101,6 +101,38 @@ class ApplicationLog(Base):
     detail    = Column(Text)
 
 
+class RawJob(Base):
+    """Global job pool — raw scraped listings shared across all users.
+    Deduped by source_hash (MD5 of url+title+company).
+    """
+    __tablename__ = "raw_jobs"
+
+    id          = Column(Integer, primary_key=True, autoincrement=True)
+    source_hash = Column(String, unique=True, index=True)
+    url         = Column(String, nullable=False)
+    title       = Column(String, nullable=False)
+    company     = Column(String, nullable=False)
+    location    = Column(String)
+    description = Column(Text)
+    date_posted = Column(DateTime)
+    source      = Column(String)
+    easy_apply  = Column(Boolean, nullable=True)
+    scraped_at  = Column(DateTime, default=datetime.utcnow, index=True)
+
+    __table_args__ = (
+        Index("ix_raw_jobs_scraped", "scraped_at"),
+    )
+
+
+class ScrapeCache(Base):
+    """Tracks when each source/keyword was last scraped — drives cache invalidation."""
+    __tablename__ = "scrape_cache"
+
+    cache_key    = Column(String, primary_key=True)   # e.g. "__simplify__", "kw:React Developer"
+    last_scraped = Column(DateTime, default=datetime.utcnow)
+    job_count    = Column(Integer, default=0)
+
+
 class UserSettings(Base):
     """Per-user settings and profile data stored in the database."""
     __tablename__ = "user_settings"
