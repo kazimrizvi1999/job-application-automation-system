@@ -126,17 +126,17 @@ def _apify_linkedin(search_urls: list[str], count: int = 50, source_tag: str = "
         resp.raise_for_status()
         for item in resp.json():
             try:
-                title   = item.get("title") or item.get("jobTitle", "")
-                company = item.get("companyName") or item.get("company", "")
+                title    = item.get("title", "")
+                company  = item.get("companyName", "")
                 location = item.get("location", "")
-                url     = item.get("jobUrl") or item.get("url", "")
+                url      = item.get("link", "")
                 if url and "?" in url:
                     url = url.split("?")[0]
-                posted_str = item.get("postedAt") or item.get("publishedAt") or ""
+                posted_str = item.get("postedAt", "")
                 posted = None
                 if posted_str:
                     try:
-                        posted = datetime.fromisoformat(posted_str[:19])
+                        posted = datetime.fromisoformat(posted_str[:10])
                     except (ValueError, TypeError):
                         pass
                 if title and company and url:
@@ -145,7 +145,7 @@ def _apify_linkedin(search_urls: list[str], count: int = 50, source_tag: str = "
                         "company": company,
                         "location": location,
                         "url": url,
-                        "description": item.get("description") or f"{title} {company} {location}",
+                        "description": item.get("descriptionText") or f"{title} {company} {location}",
                         "date_posted": posted,
                         "source": source_tag,
                         "easy_apply": True,
@@ -167,7 +167,7 @@ def _fetch_linkedin(keyword: str) -> list[dict]:
         "&location=United%20States&geoId=103644278"
         "&f_TPR=r604800" + job_type + "&f_LF=f_EA&sortBy=DD"
     )
-    return _apify_linkedin([url], count=40, source_tag="linkedin")
+    return _apify_linkedin([url], count=50, source_tag="linkedin")
 
 
 # ── Source: Indeed (RSS feed — reliable, no JS needed) ────────────────────────
