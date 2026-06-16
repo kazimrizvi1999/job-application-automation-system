@@ -66,7 +66,23 @@ BASE_BULLETS = {
 }
 
 
-def _load_master_resume() -> dict:
+def _load_master_resume(user_id: str = "") -> dict:
+    """Load resume for user. Non-admin users load from DB; admin falls back to local file."""
+    if user_id:
+        from database.db import get_session
+        from database.models import UserSettings
+        session = get_session()
+        row = session.get(UserSettings, user_id)
+        session.close()
+        if row and row.resume_master:
+            try:
+                return json.loads(row.resume_master)
+            except Exception:
+                pass
+        raise ValueError(
+            f"No resume found for user {user_id}. "
+            "Please upload your resume in Settings before running the pipeline."
+        )
     with open(config.RESUME_MASTER_PATH) as f:
         return json.load(f)
 
@@ -682,9 +698,9 @@ def tailor_for_jd(jd_text: str, job_title: str = "Software Engineer", safe_name:
 
 # ── Main entry point ──────────────────────────────────────────────────────────
 
-def tailor_resume(job: Job, user_keys: dict | None = None) -> tuple[str, str]:
+def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") -> tuple[str, str]:
     session = get_session()
-    master = _load_master_resume()
+    master = _load_master_resume(user_id=user_id)
 
     safe_name = re.sub(r"[^\w]", "_", f"{job.company}_{job.title}")[:50]
     pdf_path = config.RESUMES_DIR / f"resume_{safe_name}.pdf"

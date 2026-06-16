@@ -325,6 +325,23 @@
       </div>
     </div>
 
+    <!-- Resume Upload Panel -->
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-weight:700;font-size:0.95rem;margin-bottom:12px">📄 Your Resume</div>
+      <div id="resume-status-msg" style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">Checking…</div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0">
+          Upload PDF or DOCX
+          <input type="file" id="resume-file-input" accept=".pdf,.docx,.doc"
+            style="display:none" onchange="uploadResume(this)"/>
+        </label>
+        <span id="resume-upload-status" style="font-size:0.78rem;color:var(--muted)"></span>
+      </div>
+      <p style="font-size:0.75rem;color:var(--muted);margin-top:8px;margin-bottom:0">
+        Your resume is parsed by AI and stored securely. Required before tailoring jobs.
+      </p>
+    </div>
+
     <!-- Scrape Keywords Panel -->
     <div class="card" style="margin-bottom:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="toggleKeywords()">
@@ -753,6 +770,7 @@ function _showLogin() {
 async function _showApp() {
   document.getElementById('login-screen').classList.remove('visible');
   loadJobs();
+  loadResumeStatus();
   // Show onboarding banner if no API keys configured yet
   try {
     const r = await authFetch('/api/settings/keys');
@@ -923,6 +941,50 @@ function switchTab(id, btn) {
 
 // ── Scrape Keywords ───────────────────────────────────────────────────────────
 let _keywords = [];
+
+// ── Resume upload ─────────────────────────────────────────────────────────────
+
+async function loadResumeStatus() {
+  try {
+    const r = await authFetch('/api/resume/status');
+    const s = await r.json();
+    const msg = document.getElementById('resume-status-msg');
+    if (s.has_resume) {
+      msg.innerHTML = `<span style="color:var(--green)">✓ Resume on file${s.name ? ' — ' + esc(s.name) : ''}</span>`;
+    } else {
+      msg.innerHTML = `<span style="color:var(--orange,#f59e0b)">⚠ No resume uploaded yet. Upload one to enable job tailoring.</span>`;
+    }
+  } catch(e) {
+    document.getElementById('resume-status-msg').textContent = 'Could not load resume status.';
+  }
+}
+
+async function uploadResume(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const statusEl = document.getElementById('resume-upload-status');
+  statusEl.textContent = '⏳ Uploading and parsing…';
+  statusEl.style.color = 'var(--muted)';
+
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const r = await authFetch('/api/resume/upload', { method: 'POST', body: fd });
+    const data = await r.json();
+    if (!r.ok) {
+      statusEl.textContent = '✗ ' + (data.error || 'Upload failed');
+      statusEl.style.color = 'var(--red,#ef4444)';
+    } else {
+      statusEl.textContent = `✓ Parsed — ${data.experience_count} roles, ${data.skills_count} skills`;
+      statusEl.style.color = 'var(--green)';
+      loadResumeStatus();
+    }
+  } catch(e) {
+    statusEl.textContent = '✗ Network error';
+    statusEl.style.color = 'var(--red,#ef4444)';
+  }
+  input.value = '';
+}
 
 async function loadKeywords() {
   const r = await authFetch('/api/settings');

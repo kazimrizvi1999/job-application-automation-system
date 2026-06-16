@@ -115,7 +115,7 @@ def tailor_job_task(self, job_id: str, user_id: str) -> None:
         user_keys = get_user_keys(user_id)
 
         _publish(user_id, "log", f"Tailoring resume for {job.title} @ {job.company}…")
-        tailor_resume(job, user_keys=user_keys)
+        tailor_resume(job, user_keys=user_keys, user_id=user_id)
         _publish(user_id, "log", "Resume tailored — generating cover letter…")
         generate_cover_letter(job, user_keys=user_keys)
         _publish(user_id, "done", "Tailoring complete!")

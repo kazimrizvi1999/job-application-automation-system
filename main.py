@@ -102,7 +102,7 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
     failed_ids = []
     for job in qualified_jobs:
         try:
-            tailor_resume(job, user_keys=user_keys)
+            tailor_resume(job, user_keys=user_keys, user_id=user_id)
             generate_cover_letter(job, user_keys=user_keys)
             logger.info("  Done: %s @ %s", job.title, job.company)
             time.sleep(1)  # avoid API rate limits

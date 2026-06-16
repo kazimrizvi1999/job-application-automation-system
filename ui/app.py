@@ -551,6 +551,94 @@ def save_settings():
     return jsonify({"ok": True})
 
 
+# ── Resume upload ─────────────────────────────────────────────────────────────
+
+@app.route("/api/resume/upload", methods=["POST"])
+@require_auth
+def upload_resume():
+    """Accept PDF or DOCX, parse with AI, store in UserSettings.resume_master."""
+    from modules.resume_parser import parse_resume
+    from auth.user_keys import get_user_keys
+
+    if "file" not in request.files:
+        return jsonify({"error": "No file provided"}), 400
+
+    f = request.files["file"]
+    if not f.filename:
+        return jsonify({"error": "Empty filename"}), 400
+
+    ext = f.filename.rsplit(".", 1)[-1].lower()
+    if ext not in ("pdf", "docx", "doc"):
+        return jsonify({"error": "Only PDF or DOCX files are supported"}), 400
+
+    uid       = current_user_id()
+    file_bytes = f.read()
+
+    if len(file_bytes) > 5 * 1024 * 1024:  # 5MB limit
+        return jsonify({"error": "File too large (max 5MB)"}), 400
+
+    try:
+        user_keys = get_user_keys(uid)
+        parsed    = parse_resume(file_bytes, f.filename, user_keys=user_keys)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 422
+    except Exception as e:
+        logger.exception("Resume parse failed for user %s", uid)
+        return jsonify({"error": f"Parse failed: {e}"}), 500
+
+    # Save parsed JSON to UserSettings.resume_master
+    session = get_session()
+    row = session.get(UserSettings, uid)
+    if not row:
+        row = UserSettings(user_id=uid)
+        session.add(row)
+    row.resume_master = json.dumps(parsed)
+    row.updated_at    = datetime.utcnow()
+    session.commit()
+    session.close()
+
+    # Also upload raw file to Supabase Storage (resumes bucket) as backup
+    try:
+        import os as _os
+        from supabase import create_client
+        _sb = create_client(_os.environ["SUPABASE_URL"], _os.environ["SUPABASE_SERVICE_KEY"])
+        storage_path = f"{uid}/resume.{ext}"
+        _sb.storage.from_("resumes").upload(
+            storage_path, file_bytes,
+            {"content-type": f"application/{'pdf' if ext == 'pdf' else 'vnd.openxmlformats-officedocument.wordprocessingml.document'}",
+             "upsert": "true"},
+        )
+    except Exception as e:
+        logger.warning("Supabase Storage upload failed (non-fatal): %s", e)
+
+    contact = parsed.get("contact", {})
+    return jsonify({
+        "ok":   True,
+        "name": contact.get("name", ""),
+        "skills_count": sum(len(v) for v in parsed.get("skills", {}).values() if isinstance(v, list)),
+        "experience_count": len(parsed.get("experience", [])),
+    })
+
+
+@app.route("/api/resume/status", methods=["GET"])
+@require_auth
+def resume_status():
+    """Return whether the user has a resume uploaded."""
+    session = get_session()
+    uid = current_user_id()
+    row = session.get(UserSettings, uid)
+    session.close()
+    has_resume = bool(row and row.resume_master)
+    name = ""
+    if has_resume:
+        try:
+            data = json.loads(row.resume_master)
+            name = data.get("contact", {}).get("name", "")
+        except Exception:
+            pass
+    return jsonify({"has_resume": has_resume, "name": name})
+
+
 # ── Settings — API keys (per-user) ────────────────────────────────────────────
 
 @app.route("/api/settings/keys", methods=["GET"])
