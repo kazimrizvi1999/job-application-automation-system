@@ -821,6 +821,97 @@ def _tailor_generic_docx(master: dict, job: Job, output_path: Path, user_keys: d
     return tailored
 
 
+# ── PDF renderer (non-admin, no LaTeX) ───────────────────────────────────────
+
+def _render_pdf_reportlab(tailored: dict, master: dict, output_path: Path) -> bool:
+    """Render a clean resume PDF from tailored+master data using reportlab."""
+    try:
+        from reportlab.lib.pagesizes import letter
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import inch
+        from reportlab.lib import colors
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
+        from reportlab.lib.enums import TA_CENTER, TA_LEFT
+
+        doc = SimpleDocTemplate(
+            str(output_path),
+            pagesize=letter,
+            leftMargin=0.75 * inch,
+            rightMargin=0.75 * inch,
+            topMargin=0.6 * inch,
+            bottomMargin=0.6 * inch,
+        )
+
+        styles = getSampleStyleSheet()
+        name_style    = ParagraphStyle("name",    fontSize=16, fontName="Helvetica-Bold", alignment=TA_CENTER, spaceAfter=2)
+        contact_style = ParagraphStyle("contact", fontSize=9,  fontName="Helvetica",      alignment=TA_CENTER, spaceAfter=6)
+        section_style = ParagraphStyle("section", fontSize=11, fontName="Helvetica-Bold", spaceBefore=10, spaceAfter=3)
+        body_style    = ParagraphStyle("body",    fontSize=10, fontName="Helvetica",      spaceAfter=2, leading=13)
+        bold_style    = ParagraphStyle("bold",    fontSize=10, fontName="Helvetica-Bold", spaceAfter=1)
+        bullet_style  = ParagraphStyle("bullet",  fontSize=10, fontName="Helvetica",      leftIndent=12, spaceAfter=2, leading=13, bulletIndent=4)
+
+        c = master.get("contact", {})
+        story = []
+
+        # Header
+        story.append(Paragraph(c.get("name", "").upper(), name_style))
+        contact_parts = [c.get("phone",""), c.get("email",""), c.get("linkedin",""), c.get("github","")]
+        story.append(Paragraph(" | ".join(p for p in contact_parts if p), contact_style))
+        story.append(HRFlowable(width="100%", thickness=1, color=colors.black))
+
+        def section(title):
+            story.append(Paragraph(title.upper(), section_style))
+            story.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
+
+        # Summary
+        summary = tailored.get("summary") or master.get("summary", "")
+        if summary:
+            section("Summary")
+            story.append(Paragraph(summary, body_style))
+
+        # Education
+        edu_list = master.get("education", [])
+        if edu_list:
+            section("Education")
+            for edu in edu_list:
+                story.append(Paragraph(f"<b>{edu.get('institution','')}</b> — {edu.get('degree','')}, {edu.get('dates','')}", body_style))
+
+        # Experience
+        exp_list = tailored.get("experience") or master.get("experience", [])
+        if exp_list:
+            section("Experience")
+            for exp in exp_list:
+                story.append(Paragraph(f"<b>{exp.get('title','')} — {exp.get('company','')}</b>  {exp.get('dates','')}", body_style))
+                for b in exp.get("bullets", []):
+                    story.append(Paragraph(f"• {b}", bullet_style))
+
+        # Projects
+        proj_list = tailored.get("projects") or master.get("projects", [])
+        if proj_list:
+            section("Projects")
+            for proj in proj_list:
+                tech = proj.get("tech", [])
+                tech_str = f" | {', '.join(tech) if isinstance(tech, list) else tech}" if tech else ""
+                story.append(Paragraph(f"<b>{proj.get('name','')}</b>{tech_str}", body_style))
+                for b in proj.get("bullets", []):
+                    story.append(Paragraph(f"• {b}", bullet_style))
+
+        # Skills
+        skills = tailored.get("skills") or master.get("skills", {})
+        if skills:
+            section("Technical Skills")
+            for label, vals in skills.items():
+                vals_str = ", ".join(vals) if isinstance(vals, list) else str(vals)
+                story.append(Paragraph(f"<b>{label.replace('_',' ').title()}:</b> {vals_str}", body_style))
+
+        doc.build(story)
+        logger.info("PDF rendered via reportlab: %s", output_path)
+        return True
+    except Exception as e:
+        logger.warning("reportlab PDF render failed: %s", e)
+        return False
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") -> tuple[str, str]:
@@ -847,10 +938,10 @@ def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") ->
             if not pdf_ok:
                 logger.warning("LaTeX compilation failed — DOCX only")
         else:
-            # Non-admin users: generic DOCX-only tailoring from their uploaded resume
+            # Non-admin users: generic DOCX + reportlab PDF from their uploaded resume
             tailored = _tailor_generic_docx(master, job, docx_path, user_keys=user_keys)
-            pdf_ok = False
-            logger.info("Generic DOCX tailoring complete for user %s", user_id)
+            pdf_ok = _render_pdf_reportlab(tailored, master, pdf_path)
+            logger.info("Generic tailoring complete for user %s (pdf_ok=%s)", user_id, pdf_ok)
 
         ats_score = tailored.get("ats_score_estimate", "N/A")
         keywords = ", ".join(tailored.get("keywords_used", [])[:8])
