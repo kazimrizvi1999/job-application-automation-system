@@ -87,6 +87,9 @@ def run_pipeline_task(self, mode: str, user_id: str) -> None:
     except Exception as exc:
         _publish(user_id, "error", str(exc))
         raise
+    finally:
+        # Always clear the lock so the user can re-run immediately
+        _get_redis().delete(f"pipeline_running:{user_id}")
 
 
 # ── Tailor job task ────────────────────────────────────────────────────────────
