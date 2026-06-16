@@ -126,26 +126,41 @@ def _get_pool_jobs(session) -> list:
 def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
     """
     Copy pool listings into the user's jobs table with per-user scoring.
-    Skips listings the user already has. Returns list of newly added job_ids.
+    Uses a single bulk URL lookup to skip what the user already has.
+    Returns list of newly added (or re-queued) job_ids.
     """
-    new_ids: list[str] = []
+    # One query — get every URL this user already has
+    existing_urls: set[str] = {
+        row[0] for row in
+        session.query(Job.url).filter(Job.user_id == user_id).all()
+    }
+    logger.info("User already has %d job URLs — pool has %d listings",
+                len(existing_urls), len(pool_jobs))
+
+    # Re-queue any existing unscored jobs so check_eligibility picks them up
+    requeue_ids: list[str] = []
+    if existing_urls:
+        unscored = session.query(Job).filter(
+            Job.user_id == user_id,
+            Job.status == "pending",
+            Job.match_score == 0.0,
+        ).all()
+        for j in unscored:
+            requeue_ids.append(j.job_id)
+        if requeue_ids:
+            logger.info("Re-queuing %d existing unscored jobs for eligibility check", len(requeue_ids))
+
+    new_ids: list[str] = list(requeue_ids)
+    inserted = 0
+
     for rj in pool_jobs:
-        job_id = _user_job_id(user_id, rj.url, rj.title, rj.company)
-        if session.query(Job).filter_by(job_id=job_id).first():
-            continue
-        # Check by URL — covers old-format job_ids and previous runs
-        existing = session.query(Job).filter_by(url=rj.url, user_id=user_id).first()
-        if existing:
-            # Re-queue if it was saved but never scored (legacy skipped from old OPT pre-filter)
-            if existing.status == "skipped" and not existing.match_score:
-                existing.status = "pending"
-                session.commit()
-                new_ids.append(existing.job_id)
+        if rj.url in existing_urls:
             continue
 
+        job_id = _user_job_id(user_id, rj.url, rj.title, rj.company)
         easy_apply_val = bool(rj.easy_apply) if rj.easy_apply is not None else None
 
-        job = Job(
+        session.add(Job(
             job_id=job_id,
             user_id=user_id,
             title=rj.title,
@@ -157,20 +172,25 @@ def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
             source=rj.source,
             status="pending",
             easy_apply=easy_apply_val,
-        )
-        session.add(job)
+        ))
         session.add(ApplicationLog(
             job_id=job_id,
             user_id=user_id,
             event="found",
             detail=f"Source: {rj.source}.",
         ))
-        session.commit()
-
+        existing_urls.add(rj.url)  # prevent dupes within this batch
         new_ids.append(job_id)
-        logger.info("NEW  [%-12s] %s @ %s | %s",
-                    (rj.source or "")[:12], rj.title, rj.company, rj.location or "")
+        inserted += 1
 
+        # Batch commit every 200 rows to avoid huge transactions
+        if inserted % 200 == 0:
+            session.commit()
+            logger.info("  ... inserted %d so far", inserted)
+
+    session.commit()
+    logger.info("Inserted %d new jobs + %d re-queued = %d total for scoring",
+                inserted, len(requeue_ids), len(new_ids))
     return new_ids
 
 
