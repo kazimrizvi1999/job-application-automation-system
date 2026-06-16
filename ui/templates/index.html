@@ -1561,12 +1561,23 @@ async function tailorJob() {
       if (d.type === 'done') showDownloads(_activeJob.job_id, true);
     }
   };
+  let _sseRetries = 0;
   sse.onerror = () => {
     clearTimeout(sseTimeout);
-    appendModalLog('SSE connection lost', 'error');
-    btn.disabled = false;
-    sp.style.display = 'none';
-    document.getElementById('pipeline-indicator').classList.remove('active');
+    if (_sseRetries < 5) {
+      _sseRetries++;
+      appendModalLog(`SSE reconnecting… (attempt ${_sseRetries})`, 'info');
+      setTimeout(() => {
+        const sse2 = _openSSE('/api/pipeline/logs');
+        sse2.onmessage = sse.onmessage;
+        sse2.onerror  = sse.onerror;
+      }, 2000 * _sseRetries);
+    } else {
+      appendModalLog('SSE connection lost — tailoring may still be running. Refresh to check downloads.', 'error');
+      btn.disabled = false;
+      sp.style.display = 'none';
+      document.getElementById('pipeline-indicator').classList.remove('active');
+    }
   };
 }
 

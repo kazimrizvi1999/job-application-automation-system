@@ -424,8 +424,8 @@ def pipeline_logs():
                             break
                     except json.JSONDecodeError:
                         pass
-                # Heartbeat every 20s to keep Render's proxy from killing the connection
-                if _time.time() - last_heartbeat > 20:
+                # Heartbeat every 10s to keep Render's proxy from killing the connection
+                if _time.time() - last_heartbeat > 10:
                     yield ": heartbeat\n\n"
                     last_heartbeat = _time.time()
         except Exception:
