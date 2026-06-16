@@ -283,7 +283,7 @@ def check_eligibility(job_ids: list[str], user_id: str = "") -> tuple[list[str],
             job.skip_reason = "Hard filter: " + " | ".join(fit["red_flags"])
             skipped.append(job.job_id)
             logger.info("SKIP [hard] %s @ %s — %s", job.title, job.company, job.skip_reason)
-            session.add(ApplicationLog(job_id=job.job_id, event="scored",
+            session.add(ApplicationLog(job_id=job.job_id, user_id=user_id or job.user_id, event="scored",
                                        detail=f"Hard skip: {job.skip_reason}"))
             continue
 
@@ -311,6 +311,7 @@ def check_eligibility(job_ids: list[str], user_id: str = "") -> tuple[list[str],
 
         log = ApplicationLog(
             job_id=job.job_id,
+            user_id=user_id or job.user_id,
             event="scored",
             detail=f"Score: {score}/100. Breakdown: {json.dumps(breakdown)}"
         )
