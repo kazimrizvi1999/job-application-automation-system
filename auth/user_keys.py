@@ -39,9 +39,10 @@ def get_user_keys(user_id: str) -> dict:
 
     return {
         # AI
-        "groq_api_key":   _d(row.groq_api_key)   or _fallback(config.GROQ_API_KEY),
-        "gemini_api_key": _d(row.gemini_api_key)  or _fallback(config.GEMINI_API_KEY),
-        "ai_provider":    row.ai_provider          or config.AI_PROVIDER,
+        "groq_api_key":       _d(row.groq_api_key)       or _fallback(config.GROQ_API_KEY),
+        "gemini_api_key":     _d(row.gemini_api_key)      or _fallback(config.GEMINI_API_KEY),
+        "openrouter_api_key": _d(row.openrouter_api_key)  if hasattr(row, "openrouter_api_key") else _fallback(config.OPENROUTER_API_KEY),
+        "ai_provider":        row.ai_provider              or config.AI_PROVIDER,
 
         # Email
         "email_sender":   row.email_sender         or _fallback(config.EMAIL_SENDER),
@@ -57,9 +58,10 @@ def get_user_keys(user_id: str) -> dict:
 
 def _env_defaults() -> dict:
     return {
-        "groq_api_key":   config.GROQ_API_KEY,
-        "gemini_api_key": config.GEMINI_API_KEY,
-        "ai_provider":    config.AI_PROVIDER,
+        "groq_api_key":       config.GROQ_API_KEY,
+        "gemini_api_key":     config.GEMINI_API_KEY,
+        "openrouter_api_key": config.OPENROUTER_API_KEY,
+        "ai_provider":        config.AI_PROVIDER,
         "email_sender":   config.EMAIL_SENDER,
         "email_password": config.EMAIL_PASSWORD,
         "smtp_host":      config.SMTP_HOST,
@@ -71,9 +73,10 @@ def _env_defaults() -> dict:
 
 def _empty_keys() -> dict:
     return {
-        "groq_api_key":   "",
-        "gemini_api_key": "",
-        "ai_provider":    config.AI_PROVIDER,
+        "groq_api_key":       "",
+        "gemini_api_key":     "",
+        "openrouter_api_key": "",
+        "ai_provider":        config.AI_PROVIDER,
         "email_sender":   "",
         "email_password": "",
         "smtp_host":      config.SMTP_HOST,
