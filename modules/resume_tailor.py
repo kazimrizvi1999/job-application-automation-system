@@ -933,24 +933,11 @@ def _tailor_pipeline(master: dict, job: Job, user_keys: dict | None = None, max_
     return tailored
 
 
-def _tailor_generic_docx(master: dict, job: Job, output_path: Path, user_keys: dict | None = None) -> None:
-    """Tailor + render a DOCX for non-admin users using their parsed resume."""
-    prompt = _GENERIC_TAILOR_USER.format(
-        job_description=(job.description or "")[:2500],
-        resume_json=json.dumps({
-            "summary": master.get("summary", ""),
-            "experience": master.get("experience", []),
-            "projects": master.get("projects", []),
-            "skills": master.get("skills", {}),
-        }, indent=2)[:3000],
-    )
-    raw = generate_with_system(_GENERIC_TAILOR_SYSTEM, prompt, max_tokens=3500, user_keys=user_keys)
-    raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
-    raw = re.sub(r"\s*```$", "", raw)
-    match = re.search(r'\{.*\}', raw, re.DOTALL)
-    if match:
-        raw = match.group(0)
-    tailored = json.loads(raw)
+def _tailor_generic_docx(master: dict, job: Job, output_path: Path,
+                         tailored: dict | None = None, user_keys: dict | None = None) -> None:
+    """Render a DOCX from already-tailored data (or master as fallback)."""
+    if tailored is None:
+        tailored = master
 
     # Render DOCX
     doc = Document()
@@ -973,10 +960,11 @@ def _tailor_generic_docx(master: dict, job: Job, output_path: Path, user_keys: d
         p = doc.add_paragraph(style="List Bullet")
         p.add_run(text).font.size = Pt(10)
 
-    # Header
+    # Header — support both old (contact.name) and new (top-level name) schema
+    name = master.get("name") or c.get("name", "")
     h = doc.add_paragraph()
     h.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = h.add_run(c.get("name", "").upper())
+    run = h.add_run(name.upper())
     run.bold = True; run.font.size = Pt(16)
     contact_line = " | ".join(filter(None, [c.get("phone",""), c.get("email",""), c.get("linkedin",""), c.get("github","")]))
     cp = doc.add_paragraph(contact_line)
@@ -984,12 +972,16 @@ def _tailor_generic_docx(master: dict, job: Job, output_path: Path, user_keys: d
     cp.runs[0].font.size = Pt(9)
 
     _heading("Summary")
-    doc.add_paragraph(tailored.get("summary", master.get("summary", "")))
+    # new schema: tailored has "summary" built by pipeline; old fallback uses summary_seed
+    summary = tailored.get("summary") or master.get("summary_seed") or master.get("summary", "")
+    doc.add_paragraph(summary)
 
     _heading("Education")
     for edu in master.get("education", []):
         p = doc.add_paragraph()
-        p.add_run(edu.get("institution", "")).bold = True
+        # support both old "institution" and new "school"
+        school = edu.get("school") or edu.get("institution", "")
+        p.add_run(school).bold = True
         p.add_run(f" — {edu.get('degree', '')}, {edu.get('dates', '')}")
 
     _heading("Experience")
@@ -1221,8 +1213,9 @@ def _render_pdf_reportlab(tailored: dict, master: dict, output_path: Path) -> bo
         c = master.get("contact", {})
         story = []
 
-        # Header
-        story.append(Paragraph(c.get("name", "").upper(), name_style))
+        # Header — support both schema versions
+        display_name = master.get("name") or c.get("name", "")
+        story.append(Paragraph(display_name.upper(), name_style))
         contact_parts = [c.get("phone",""), c.get("email",""), c.get("linkedin",""), c.get("github","")]
         story.append(Paragraph(" | ".join(p for p in contact_parts if p), contact_style))
         story.append(HRFlowable(width="100%", thickness=1, color=colors.black))
@@ -1232,7 +1225,7 @@ def _render_pdf_reportlab(tailored: dict, master: dict, output_path: Path) -> bo
             story.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
 
         # Summary
-        summary = tailored.get("summary") or master.get("summary", "")
+        summary = tailored.get("summary") or master.get("summary_seed") or master.get("summary", "")
         if summary:
             section("Summary")
             story.append(Paragraph(summary, body_style))
@@ -1242,7 +1235,8 @@ def _render_pdf_reportlab(tailored: dict, master: dict, output_path: Path) -> bo
         if edu_list:
             section("Education")
             for edu in edu_list:
-                story.append(Paragraph(f"<b>{edu.get('institution','')}</b> — {edu.get('degree','')}, {edu.get('dates','')}", body_style))
+                school = edu.get("school") or edu.get("institution", "")
+                story.append(Paragraph(f"<b>{school}</b> — {edu.get('degree','')}, {edu.get('dates','')}", body_style))
 
         # Experience
         exp_list = tailored.get("experience") or master.get("experience", [])
@@ -1326,8 +1320,8 @@ def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") ->
                 logger.warning("LaTeX compile failed — falling back to reportlab PDF")
                 pdf_ok = _render_pdf_reportlab(tailored, master, pdf_path)
 
-            # Also render DOCX
-            _tailor_generic_docx(master, job, docx_path, user_keys=user_keys)
+            # Also render DOCX from tailored data
+            _tailor_generic_docx(master, job, docx_path, tailored=tailored, user_keys=user_keys)
             logger.info("Pipeline tailoring complete for user %s (pdf_ok=%s, quota_used=%s/%s)",
                         user_id, pdf_ok, quota.get("used"), 20)
 
