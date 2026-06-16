@@ -706,31 +706,231 @@ def tailor_for_jd(jd_text: str, job_title: str = "Software Engineer", safe_name:
     }
 
 
-# ── Generic tailoring for non-admin users ─────────────────────────────────────
+# ── New 6-step tailoring pipeline (non-admin) ─────────────────────────────────
 
-_GENERIC_TAILOR_SYSTEM = """You are a resume tailoring assistant. Rewrite the experience and project bullets to better match the job description. NEVER fabricate — only reword what's already there."""
+_JD_ANALYSIS_PROMPT = """You are an expert ATS keyword extraction specialist.
+Analyze the job description below and extract the following in JSON format only.
+No preamble, no explanation, no markdown. Raw JSON only.
 
-_GENERIC_TAILOR_USER = """Tailor this resume for the job below. Return ONLY valid JSON.
+{{
+  "job_title": "exact title as written in the JD",
+  "company_name": "company name from JD",
+  "seniority_level": "intern/junior/mid/senior",
+  "required_years_experience": 0,
+  "top_keywords": [],
+  "required_skills": [],
+  "preferred_skills": [],
+  "action_verbs": [],
+  "domain_keywords": [],
+  "role_category": "full-stack/frontend/backend/ML-engineer/data-science/devops/other"
+}}
 
-JOB DESCRIPTION:
+Job Description:
+{job_description}"""
+
+_RESUME_TAILOR_PROMPT = """=== CRITICAL RULES — READ AND APPLY BEFORE ANYTHING ELSE ===
+
+RULE 1 — NO APPENDING KEYWORDS TO BULLETS:
+Never add phrases like "for [company name]", "for [job title]", "using [role] technologies"
+to the end of any bullet. Weave keywords naturally mid-sentence only.
+
+RULE 2 — NO FABRICATION:
+The candidate's base resume JSON is ground truth. Every fact, technology, company name,
+and project is real. You are an editor, not a writer. Never add a skill or tool that
+wasn't already in that bullet. A bullet with no JD keyword match is better than a fabricated one.
+
+RULE 3 — SUMMARY FORMAT (exact structure):
+Sentence 1: "[Job Title] with {{years_experience}}+ years of experience in [2-3 honest skills from summary_seed]."
+Sentence 2: "Hands-on expertise in [what the candidate actually builds]."
+Sentence 3: exactly the candidate's "visa_status_line" value, unmodified.
+Never mention the hiring company name. Never repeat the job title twice in one sentence.
+
+RULE 4 — JOB TITLE MAPPING:
+For each experience entry, you may ONLY substitute its title with a value from that
+entry's own "honest_title_alts" array. If empty, keep original title unchanged.
+
+RULE 5 — EXPERIENCE ORDER:
+If role_category is "ML-engineer" or "data-science": move entries with ml_relevant=true
+to the top, preserving their relative order. Otherwise keep original order.
+For projects: any project with always_first=true stays in position 1.
+
+RULE 6 — PAGE / LENGTH LIMIT:
+Max {{max_bullets_experience}} bullets per experience entry.
+Max {{max_bullets_project}} bullets per project entry.
+Never output more bullets than the candidate's original entry contained.
+
+RULE 7 — KEYWORD INTEGRATION:
+Mirror exact keyword phrases from JD analysis into bullets only where the underlying
+fact is honestly equivalent. Prioritize required_skills over preferred_skills.
+
+RULE 8 — SKILLS SECTION:
+Reorder items within existing categories so JD-matched skills appear first.
+Do not add any skill not already in the candidate's base skills object.
+Do not create new categories.
+
+RULE 9 — OUTPUT FORMAT:
+Return ONLY a JSON object matching the exact same schema as the input base_resume_json.
+No explanation, no markdown, no preamble — raw JSON only.
+Do not omit any top-level key. Do not truncate arrays beyond bullet limits.
+
+=== END CRITICAL RULES ===
+
+JD Analysis:
+{jd_analysis}
+
+Candidate Base Resume (JSON — ground truth):
+{base_resume_json}
+
+OUTPUT: Tailored resume as JSON, same schema as input, nothing else."""
+
+_ATS_SCORE_PROMPT = """You are an ATS scoring engine. Compare the tailored resume against the
+job description and score it. Return JSON only. No explanation. No markdown.
+
+{{
+  "ats_score": 0,
+  "matched_keywords": [],
+  "missing_keywords": [],
+  "title_match": false,
+  "appended_keyword_violations": [],
+  "improvements": []
+}}
+
+Job Description:
 {job_description}
 
-RESUME (JSON):
-{resume_json}
+Tailored Resume (JSON):
+{tailored_resume_json}"""
 
-Return JSON with this exact structure:
-{{
-  "summary": "tailored 2-sentence summary",
-  "experience": [
-    {{"title": "...", "company": "...", "dates": "...", "bullets": ["rewritten bullet 1", ...]}}
-  ],
-  "projects": [
-    {{"name": "...", "tech": ["..."], "bullets": ["rewritten bullet 1", ...]}}
-  ],
-  "skills": {{same structure as input skills}},
-  "keywords_used": ["kw1", "kw2"],
-  "ats_score_estimate": 80
-}}"""
+_RETRY_REMINDER = """
+REMINDER: Your previous output violated one or more critical rules
+(appended keywords, missing bullets, exceeded bullet limits, or schema mismatch).
+Re-generate the full JSON resume. Follow every numbered rule exactly.
+Output must match the input schema exactly with no keys added or removed."""
+
+
+def _analyze_jd_v2(job: Job, user_keys: dict | None = None) -> dict:
+    prompt = _JD_ANALYSIS_PROMPT.format(job_description=(job.description or "")[:3000])
+    raw = generate_with_system("You are an ATS keyword extraction specialist. Return raw JSON only.", prompt, max_tokens=800, user_keys=user_keys)
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+    match = re.search(r'\{.*\}', raw, re.DOTALL)
+    if match:
+        raw = match.group(0)
+    try:
+        return json.loads(raw)
+    except Exception:
+        return {"job_title": job.title, "company_name": job.company, "role_category": "other",
+                "required_skills": [], "preferred_skills": [], "top_keywords": [],
+                "action_verbs": [], "domain_keywords": [], "seniority_level": "junior",
+                "required_years_experience": 0}
+
+
+def _validate_tailored(tailored: dict, base: dict) -> dict:
+    import re as _re
+    flat = json.dumps(tailored)
+    violations = _re.findall(
+        r'(for|using|in)\s+[A-Z][a-zA-Z\s]{2,30}(technologies|roles|applications|projects)[.,"]',
+        flat
+    )
+    max_exp  = base.get("max_bullets_experience", 3)
+    max_proj = base.get("max_bullets_project", 3)
+    over_limit = (
+        any(len(e.get("bullets", [])) > max_exp  for e in tailored.get("experience", [])) or
+        any(len(p.get("bullets", [])) > max_proj for p in tailored.get("projects", []))
+    )
+    schema_ok = set(tailored.keys()) == set(base.keys())
+    base_bullets = (sum(len(e.get("bullets",[])) for e in base.get("experience",[])) +
+                    sum(len(p.get("bullets",[])) for p in base.get("projects",[])))
+    out_bullets  = (sum(len(e.get("bullets",[])) for e in tailored.get("experience",[])) +
+                    sum(len(p.get("bullets",[])) for p in tailored.get("projects",[])))
+    return {
+        "valid": len(violations) == 0 and not over_limit and schema_ok and out_bullets >= base_bullets * 0.85,
+        "appending_violations": len(violations),
+        "bullets_over_limit":   over_limit,
+        "schema_keys_match":    schema_ok,
+        "base_bullets":         base_bullets,
+        "out_bullets":          out_bullets,
+    }
+
+
+def _render_jinja_latex(tailored_json: dict) -> str:
+    """Render Jake Gutierrez LaTeX from tailored JSON using Jinja2 template."""
+    from jinja2 import Environment, FileSystemLoader, select_autoescape
+    template_path = Path(__file__).parent.parent / "resume_template.tex.jinja"
+    env = Environment(
+        loader=FileSystemLoader(str(template_path.parent)),
+        autoescape=select_autoescape(["jinja"]),
+    )
+    # Register LaTeX escape filter
+    env.filters["e"] = _escape_latex
+    template = env.get_template(template_path.name)
+    return template.render(**tailored_json)
+
+
+def _tailor_pipeline(master: dict, job: Job, user_keys: dict | None = None, max_retries: int = 2) -> dict:
+    """Full 6-step tailoring pipeline for non-admin users."""
+
+    # Step 1 — JD analysis
+    jd_analysis = _analyze_jd_v2(job, user_keys=user_keys)
+    logger.info("JD analysis: %s | category: %s", jd_analysis.get("job_title"), jd_analysis.get("role_category"))
+
+    # Step 2 — Tailor
+    prompt = _RESUME_TAILOR_PROMPT.format(
+        jd_analysis=json.dumps(jd_analysis),
+        base_resume_json=json.dumps(master)[:4000],
+        years_experience=master.get("years_experience", 1),
+        max_bullets_experience=master.get("max_bullets_experience", 3),
+        max_bullets_project=master.get("max_bullets_project", 3),
+        target_pages=master.get("target_pages", 1),
+        font_size=master.get("font_size", 11),
+    )
+    raw = generate_with_system("You are a professional resume editor. Return raw JSON only.", prompt, max_tokens=6000, user_keys=user_keys)
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+    match = re.search(r'\{.*\}', raw, re.DOTALL)
+    if match:
+        raw = match.group(0)
+    raw = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', raw)
+    tailored = json.loads(raw)
+
+    # Step 4 — Validate + retry
+    validation = _validate_tailored(tailored, master)
+    attempt = 0
+    while not validation["valid"] and attempt < max_retries:
+        logger.warning("Validation failed (attempt %d): %s", attempt + 1, validation)
+        retry_prompt = prompt + "\n\n" + _RETRY_REMINDER
+        raw = generate_with_system("You are a professional resume editor. Return raw JSON only.", retry_prompt, max_tokens=6000, user_keys=user_keys)
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
+        match = re.search(r'\{.*\}', raw, re.DOTALL)
+        if match:
+            raw = match.group(0)
+        raw = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', raw)
+        tailored = json.loads(raw)
+        validation = _validate_tailored(tailored, master)
+        attempt += 1
+
+    logger.info("Validation: %s", validation)
+
+    # Step 3 — ATS score (cheap model, runs after validation)
+    try:
+        ats_raw = generate_with_system(
+            "You are an ATS scoring engine. Return raw JSON only.",
+            _ATS_SCORE_PROMPT.format(
+                job_description=(job.description or "")[:2000],
+                tailored_resume_json=json.dumps(tailored)[:3000],
+            ),
+            max_tokens=500,
+            user_keys=user_keys,
+        )
+        ats_raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", ats_raw.strip())
+        ats_match = re.search(r'\{.*\}', ats_raw, re.DOTALL)
+        ats_result = json.loads(ats_match.group(0)) if ats_match else {}
+    except Exception as ats_err:
+        logger.warning("ATS scoring failed: %s", ats_err)
+        ats_result = {}
+
+    tailored["_ats_result"]  = ats_result
+    tailored["_jd_analysis"] = jd_analysis
+    tailored["_validation"]  = validation
+    return tailored
 
 
 def _tailor_generic_docx(master: dict, job: Job, output_path: Path, user_keys: dict | None = None) -> None:
@@ -1106,17 +1306,36 @@ def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") ->
             if not pdf_ok:
                 logger.warning("LaTeX compilation failed — DOCX only")
         else:
-            # Non-admin users: Jake Gutierrez LaTeX PDF + generic DOCX
-            tailored = _tailor_generic_docx(master, job, docx_path, user_keys=user_keys)
-            latex_source = _build_user_latex(tailored, master)
-            pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
+            # Non-admin: 6-step pipeline → Jinja2 LaTeX PDF + DOCX fallback
+            from modules.rate_limiter import check_and_increment
+            quota = check_and_increment(user_id)
+            if not quota["allowed"]:
+                raise ValueError(quota["reason"])
+
+            tailored = _tailor_pipeline(master, job, user_keys=user_keys)
+
+            # Step 5 — Jinja2 LaTeX render
+            try:
+                latex_source = _render_jinja_latex(tailored)
+                pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
+            except Exception as latex_err:
+                logger.warning("Jinja2 LaTeX render failed: %s — falling back", latex_err)
+                pdf_ok = False
+
             if not pdf_ok:
                 logger.warning("LaTeX compile failed — falling back to reportlab PDF")
                 pdf_ok = _render_pdf_reportlab(tailored, master, pdf_path)
-            logger.info("Generic tailoring complete for user %s (pdf_ok=%s)", user_id, pdf_ok)
 
-        ats_score = tailored.get("ats_score_estimate", "N/A")
-        keywords = ", ".join(tailored.get("keywords_used", [])[:8])
+            # Also render DOCX
+            _tailor_generic_docx(master, job, docx_path, user_keys=user_keys)
+            logger.info("Pipeline tailoring complete for user %s (pdf_ok=%s, quota_used=%s/%s)",
+                        user_id, pdf_ok, quota.get("used"), 20)
+
+        ats_result = tailored.get("_ats_result", {})
+        ats_score  = ats_result.get("ats_score", tailored.get("ats_score_estimate", "N/A"))
+        jd_kws     = tailored.get("_jd_analysis", {}).get("top_keywords", [])
+        matched    = ats_result.get("matched_keywords", tailored.get("keywords_used", []))
+        keywords   = ", ".join((matched or jd_kws)[:8])
 
         db_job = session.get(Job, job.job_id)
 
