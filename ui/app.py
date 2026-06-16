@@ -357,10 +357,14 @@ def run_pipeline():
         }), 422
 
     # Check if a pipeline task is already running for this user
-    r   = _redis()
-    key = f"pipeline_running:{uid}"
+    r     = _redis()
+    key   = f"pipeline_running:{uid}"
+    force = (request.json or {}).get("force", False)
     if r.get(key):
-        return jsonify({"error": "Pipeline already running"}), 409
+        if force:
+            r.delete(key)   # clear stuck lock and proceed
+        else:
+            return jsonify({"error": "Pipeline already running"}), 409
 
     r.setex(key, 600, "1")  # auto-expires after 10 min as safety valve
 

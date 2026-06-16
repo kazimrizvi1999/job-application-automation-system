@@ -1433,7 +1433,7 @@ function selectMode(mode, btn) {
   btn.classList.add('selected');
 }
 
-async function runPipeline() {
+async function runPipeline(force = false) {
   const btn     = document.getElementById('run-btn');
   const stopBtn = document.getElementById('stop-btn');
   btn.disabled = true;
@@ -1444,7 +1444,7 @@ async function runPipeline() {
 
   const runRes = await authFetch('/api/pipeline/run', {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({mode: _selectedMode}),
+    body: JSON.stringify({mode: _selectedMode, force: !!force}),
   });
 
   if (!runRes.ok) {
@@ -1459,6 +1459,14 @@ async function runPipeline() {
           <strong>⚠ API keys required before running the pipeline:</strong><br>
           ${err.missing.map(m => `• ${m}`).join('<br>')}
           <br><br>Go to the <strong>Settings tab</strong> to add your keys.
+        </div>`;
+    } else if (runRes.status === 409) {
+      document.getElementById('run-status').textContent = '';
+      document.getElementById('pipeline-log').innerHTML =
+        `<div style="color:var(--yellow);padding:12px;background:var(--surface);border-radius:8px;line-height:1.8">
+          ⚠ A previous pipeline run appears to still be active.<br>
+          <button class="btn btn-sm" style="margin-top:8px;background:var(--red);color:#fff"
+            onclick="runPipeline(true)">Force Start (clear lock)</button>
         </div>`;
     } else {
       document.getElementById('run-status').textContent = err.error || 'Failed to start pipeline.';
