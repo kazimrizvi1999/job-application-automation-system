@@ -153,7 +153,18 @@ if __name__ == "__main__":
     elif args.discover_only:
         setup_logging()
         init_db()
-        jobs = discover_jobs(user_id=user_id)
+        import json as _json
+        from database.models import UserSettings as _US
+        _s = get_session()
+        _row = _s.get(_US, user_id)
+        _s.close()
+        _user_keywords = None
+        if _row and _row.search_keywords:
+            try:
+                _user_keywords = _json.loads(_row.search_keywords)
+            except Exception:
+                pass
+        jobs = discover_jobs(user_id=user_id, keywords=_user_keywords)
         if jobs:
             check_eligibility(jobs, user_id=user_id)
     else:
