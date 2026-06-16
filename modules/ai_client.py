@@ -122,8 +122,8 @@ def generate_with_system(
                 )
         except Exception as e:
             err = str(e)
+            logger.warning("Provider '%s' failed: %s", prov, err[:300])
             if "429" in err or "rate_limit" in err.lower() or "quota" in err.lower():
-                logger.warning("Provider '%s' rate-limited — trying next", prov)
                 last_err = e
                 continue
             raise
