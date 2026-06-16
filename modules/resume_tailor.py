@@ -1340,8 +1340,21 @@ def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") ->
                 logger.warning("LaTeX compile failed — falling back to reportlab PDF")
                 pdf_ok = _render_pdf_reportlab(tailored, master, pdf_path)
 
-            # Also render DOCX from tailored data
-            _tailor_generic_docx(master, job, docx_path, tailored=tailored, user_keys=user_keys)
+            # DOCX — try in-place edit of original, fall back to from-scratch
+            _docx_written = False
+            if user_id:
+                try:
+                    from modules.docx_inplace import _download_original_docx, edit_docx_inplace
+                    orig_bytes = _download_original_docx(user_id)
+                    if orig_bytes:
+                        new_bytes = edit_docx_inplace(orig_bytes, tailored, master)
+                        docx_path.write_bytes(new_bytes)
+                        logger.info("In-place DOCX written: %s", docx_path)
+                        _docx_written = True
+                except Exception as inplace_err:
+                    logger.warning("In-place DOCX failed (%s) — falling back to template", inplace_err)
+            if not _docx_written:
+                _tailor_generic_docx(master, job, docx_path, tailored=tailored, user_keys=user_keys)
             logger.info("Pipeline tailoring complete for user %s (pdf_ok=%s, quota_used=%s/%s)",
                         user_id, pdf_ok, quota.get("used"), 20)
 
