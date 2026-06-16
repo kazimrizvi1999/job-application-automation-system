@@ -399,7 +399,7 @@ def pipeline_logs():
     uid = current_user_id()
 
     def generate():
-        import redis, ssl
+        import redis, ssl, time as _time
         kwargs = {"ssl_cert_reqs": ssl.CERT_NONE} if config.REDIS_URL.startswith("rediss://") else {}
         r      = redis.from_url(config.REDIS_URL, **kwargs)
         pubsub = r.pubsub()
@@ -407,20 +407,27 @@ def pipeline_logs():
         yield 'data: {"type":"connected"}\n\n'
 
         try:
-            for message in pubsub.listen():
-                if message["type"] != "message":
-                    continue
-                raw  = message["data"]
-                text = raw.decode() if isinstance(raw, bytes) else raw
-                yield f"data: {text}\n\n"
-                try:
-                    item = json.loads(text)
-                    if item.get("type") in ("done", "error"):
-                        r2 = redis.from_url(config.REDIS_URL)
-                        r2.delete(f"pipeline_running:{uid}")
-                        break
-                except json.JSONDecodeError:
-                    pass
+            last_heartbeat = _time.time()
+            while True:
+                # Non-blocking get with 1s timeout so we can send heartbeats
+                message = pubsub.get_message(timeout=1.0)
+                if message and message["type"] == "message":
+                    raw  = message["data"]
+                    text = raw.decode() if isinstance(raw, bytes) else raw
+                    yield f"data: {text}\n\n"
+                    last_heartbeat = _time.time()
+                    try:
+                        item = json.loads(text)
+                        if item.get("type") in ("done", "error"):
+                            r2 = redis.from_url(config.REDIS_URL)
+                            r2.delete(f"pipeline_running:{uid}")
+                            break
+                    except json.JSONDecodeError:
+                        pass
+                # Heartbeat every 20s to keep Render's proxy from killing the connection
+                if _time.time() - last_heartbeat > 20:
+                    yield ": heartbeat\n\n"
+                    last_heartbeat = _time.time()
         except Exception:
             yield 'data: {"type":"error","message":"Log stream disconnected"}\n\n'
         finally:
