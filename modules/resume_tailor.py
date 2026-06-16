@@ -854,16 +854,37 @@ def _validate_tailored(tailored: dict, base: dict) -> dict:
 
 def _render_jinja_latex(tailored_json: dict) -> str:
     """Render Jake Gutierrez LaTeX from tailored JSON using Jinja2 template."""
-    from jinja2 import Environment, FileSystemLoader, select_autoescape
+    from jinja2 import Environment, FileSystemLoader
     template_path = Path(__file__).parent.parent / "resume_template.tex.jinja"
+    # Use custom delimiters — {{ }} and {# #} conflict with LaTeX syntax
     env = Environment(
         loader=FileSystemLoader(str(template_path.parent)),
-        autoescape=select_autoescape(["jinja"]),
+        autoescape=False,
+        variable_start_string="<<",
+        variable_end_string=">>",
+        block_start_string="<%",
+        block_end_string="%>",
+        comment_start_string="<#",
+        comment_end_string="#>",
     )
-    # Register LaTeX escape filter
     env.filters["e"] = _escape_latex
+
+    # Build clean render context — maps both old and new schema keys
+    ctx = {
+        "name":        tailored_json.get("name", ""),
+        "contact":     tailored_json.get("contact", {}),
+        "summary":     (tailored_json.get("summary") or
+                        tailored_json.get("summary_seed", "")),
+        "education":   tailored_json.get("education", []),
+        "experience":  tailored_json.get("experience", []),
+        "projects":    tailored_json.get("projects", []),
+        "skills":      tailored_json.get("skills", {}),
+        "achievements":tailored_json.get("achievements", []),
+        "font_size":   tailored_json.get("font_size", 11),
+        "target_pages":tailored_json.get("target_pages", 1),
+    }
     template = env.get_template(template_path.name)
-    return template.render(**tailored_json)
+    return template.render(**ctx)
 
 
 def _tailor_pipeline(master: dict, job: Job, user_keys: dict | None = None, max_retries: int = 2) -> dict:
