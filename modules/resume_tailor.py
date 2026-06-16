@@ -742,8 +742,7 @@ wasn't already in that bullet. A bullet with no JD keyword match is better than 
 RULE 3 — SUMMARY FORMAT (exact structure):
 Sentence 1: "[Job Title] with {{years_experience}}+ years of experience in [2-3 honest skills from summary_seed]."
 Sentence 2: "Hands-on expertise in [what the candidate actually builds]."
-Sentence 3: exactly the candidate's "visa_status_line" value, unmodified.
-Never mention the hiring company name. Never repeat the job title twice in one sentence.
+Never mention the hiring company name. Never repeat the job title twice in one sentence. Do NOT include any visa status or work authorization statement.
 
 RULE 4 — JOB TITLE MAPPING:
 For each experience entry, you may ONLY substitute its title with a value from that
