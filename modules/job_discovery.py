@@ -594,7 +594,10 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: li
     Returns list of job_ids for newly assigned OPT-compatible jobs for this user.
     """
     session = get_session()
-    search_keywords = keywords if keywords else config.SEARCH_KEYWORDS
+    # Always search default keywords (for the shared pool), then add any extra
+    # user-specific keywords that aren't already in the default list.
+    extra = [k for k in (keywords or []) if k not in config.SEARCH_KEYWORDS]
+    search_keywords = config.SEARCH_KEYWORDS + extra
 
     # ── Phase 1: fill the pool ────────────────────────────────────────────────
 
