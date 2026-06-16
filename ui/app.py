@@ -362,7 +362,7 @@ def run_pipeline():
     if r.get(key):
         return jsonify({"error": "Pipeline already running"}), 409
 
-    r.setex(key, 3600, "1")  # auto-expires after 1 h as safety valve
+    r.setex(key, 600, "1")  # auto-expires after 10 min as safety valve
 
     from tasks.pipeline_tasks import run_pipeline_task
     run_pipeline_task.delay(mode=mode, user_id=uid)
