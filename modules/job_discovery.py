@@ -595,14 +595,17 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: li
     """
     session = get_session()
 
-    # Only scrape user's own keywords — no global defaults injected.
-    # If user has no keywords saved, exit early to avoid wasting Apify credits.
-    search_keywords = keywords or []
-    if not search_keywords:
-        logger.warning("No keywords configured for user %s — skipping scrape. "
-                       "Add keywords in Settings → Scrape Keywords.", user_id or "anon")
-        session.close()
-        return []
+    # Admin (no user_id) uses the global default keywords.
+    # Regular users must have keywords saved in Settings — exit early if none.
+    if not user_id:
+        search_keywords = config.SEARCH_KEYWORDS
+    else:
+        search_keywords = keywords or []
+        if not search_keywords:
+            logger.warning("No keywords configured for user %s — skipping scrape. "
+                           "Add keywords in Settings → Scrape Keywords.", user_id)
+            session.close()
+            return []
 
     # ── Phase 1: fill the pool ────────────────────────────────────────────────
 
