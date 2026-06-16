@@ -510,15 +510,17 @@ def get_settings():
 
     if not row:
         return jsonify({
-            "search_keywords": config.SEARCH_KEYWORDS,
+            "search_keywords": [],
             "min_match_score": config.MIN_MATCH_SCORE,
             "locations":       config.PREFERRED_LOCATIONS,
+            "visa_status":     "f1",
         })
 
     return jsonify({
-        "search_keywords": json.loads(row.search_keywords) if row.search_keywords else config.SEARCH_KEYWORDS,
+        "search_keywords": json.loads(row.search_keywords) if row.search_keywords else [],
         "min_match_score": row.min_match_score or config.MIN_MATCH_SCORE,
         "locations":       json.loads(row.locations) if row.locations else config.PREFERRED_LOCATIONS,
+        "visa_status":     row.visa_status or "f1",
     })
 
 
@@ -540,6 +542,8 @@ def save_settings():
         row.min_match_score = int(data["min_match_score"])
     if "locations" in data:
         row.locations = json.dumps(data["locations"])
+    if "visa_status" in data:
+        row.visa_status = data["visa_status"]
 
     row.updated_at = datetime.utcnow()
     session.commit()

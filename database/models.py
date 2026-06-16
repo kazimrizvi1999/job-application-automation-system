@@ -163,6 +163,10 @@ class UserSettings(Base):
     hunter_api_key  = Column(Text)
     rapidapi_key    = Column(Text)
 
+    # Visa / immigration status — drives eligibility scoring behavior
+    # Values: "f1" | "cpt" | "opt" | "h1b" | "professional" | "other"
+    visa_status     = Column(String, default="f1")
+
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

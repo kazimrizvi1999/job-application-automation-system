@@ -585,7 +585,7 @@ def _fetch_jsearch(keyword: str, user_keys: dict | None = None) -> list[dict]:
 
 # ── Main entry point ──────────────────────────────────────────────────────────
 
-def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: list[str] | None = None) -> list[str]:
+def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: list[str] | None = None, visa_status: str = "f1") -> list[str]:
     """
     Phase 1 — Scrape stale sources into the global raw_jobs pool.
     Phase 2 — Assign pool listings to this user (score + copy to jobs table).
@@ -594,38 +594,46 @@ def discover_jobs(user_id: str = "", user_keys: dict | None = None, keywords: li
     Returns list of job_ids for newly assigned OPT-compatible jobs for this user.
     """
     session = get_session()
-    # Always search default keywords (for the shared pool), then add any extra
-    # user-specific keywords that aren't already in the default list.
-    extra = [k for k in (keywords or []) if k not in config.SEARCH_KEYWORDS]
-    search_keywords = config.SEARCH_KEYWORDS + extra
+
+    # Only scrape user's own keywords — no global defaults injected.
+    # If user has no keywords saved, exit early to avoid wasting Apify credits.
+    search_keywords = keywords or []
+    if not search_keywords:
+        logger.warning("No keywords configured for user %s — skipping scrape. "
+                       "Add keywords in Settings → Scrape Keywords.", user_id or "anon")
+        session.close()
+        return []
 
     # ── Phase 1: fill the pool ────────────────────────────────────────────────
 
-    if not _is_fresh(session, "__simplify__"):
-        logger.info("─── Simplify Jobs (cache miss — scraping) ───")
-        raw = _fetch_simplify_internships()
-        added = sum(_save_to_pool(session, r) for r in raw)
-        _mark_scraped(session, "__simplify__", added)
-        logger.info("Simplify: %d new in pool (of %d fetched)", added, len(raw))
-    else:
-        logger.info("─── Simplify Jobs (cache hit — reusing pool) ───")
+    # Fixed internship sources — only for F1 / CPT / OPT users
+    _visa_needs_intern_sources = visa_status in ("f1", "cpt", "opt")
+    if _visa_needs_intern_sources:
+        if not _is_fresh(session, "__simplify__"):
+            logger.info("─── Simplify Jobs (cache miss — scraping) ───")
+            raw = _fetch_simplify_internships()
+            added = sum(_save_to_pool(session, r) for r in raw)
+            _mark_scraped(session, "__simplify__", added)
+            logger.info("Simplify: %d new in pool (of %d fetched)", added, len(raw))
+        else:
+            logger.info("─── Simplify Jobs (cache hit — reusing pool) ───")
 
-    if not _is_fresh(session, "__linkedin_intern__"):
-        logger.info("─── LinkedIn internships (cache miss — scraping) ───")
-        raw = _fetch_linkedin_internships()
-        added = sum(_save_to_pool(session, r) for r in raw)
-        _mark_scraped(session, "__linkedin_intern__", added)
-        logger.info("LinkedIn-intern: %d new in pool (of %d fetched)", added, len(raw))
-    else:
-        logger.info("─── LinkedIn internships (cache hit — reusing pool) ───")
+        if not _is_fresh(session, "__linkedin_intern__"):
+            logger.info("─── LinkedIn internships (cache miss — scraping) ───")
+            raw = _fetch_linkedin_internships()
+            added = sum(_save_to_pool(session, r) for r in raw)
+            _mark_scraped(session, "__linkedin_intern__", added)
+            logger.info("LinkedIn-intern: %d new in pool (of %d fetched)", added, len(raw))
+        else:
+            logger.info("─── LinkedIn internships (cache hit — reusing pool) ───")
 
-    if not _is_fresh(session, "__indeed_intern__"):
-        logger.info("─── Indeed internships (cache miss — scraping) ───")
-        raw = _fetch_indeed_internships()
-        added = sum(_save_to_pool(session, r) for r in raw)
-        _mark_scraped(session, "__indeed_intern__", added)
-    else:
-        logger.info("─── Indeed internships (cache hit — reusing pool) ───")
+        if not _is_fresh(session, "__indeed_intern__"):
+            logger.info("─── Indeed internships (cache miss — scraping) ───")
+            raw = _fetch_indeed_internships()
+            added = sum(_save_to_pool(session, r) for r in raw)
+            _mark_scraped(session, "__indeed_intern__", added)
+        else:
+            logger.info("─── Indeed internships (cache hit — reusing pool) ───")
 
     for keyword in search_keywords:
         cache_key = f"kw:{keyword}"

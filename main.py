@@ -50,24 +50,29 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
     user_keys = get_user_keys(user_id) if user_id else None
     logger.info("User keys loaded for user: %s", user_id or "anonymous")
 
-    # Load user-specific search keywords from DB
+    # Load user-specific search keywords and visa status from DB
     user_keywords = None
+    visa_status   = "f1"
     if user_id:
         import json as _json
         from database.models import UserSettings as _US
         _s = get_session()
         _row = _s.get(_US, user_id)
         _s.close()
-        if _row and _row.search_keywords:
-            try:
-                user_keywords = _json.loads(_row.search_keywords)
-            except Exception:
-                pass
-    logger.info("Search keywords: %s", user_keywords or config.SEARCH_KEYWORDS)
+        if _row:
+            if _row.search_keywords:
+                try:
+                    user_keywords = _json.loads(_row.search_keywords)
+                except Exception:
+                    pass
+            if _row.visa_status:
+                visa_status = _row.visa_status
+    logger.info("Search keywords: %s", user_keywords or "(none set)")
+    logger.info("Visa status: %s", visa_status)
 
     # 2. Discover jobs
     logger.info("\n[STEP 1] Discovering jobs...")
-    new_job_ids = discover_jobs(user_id=user_id, user_keys=user_keys, keywords=user_keywords)
+    new_job_ids = discover_jobs(user_id=user_id, user_keys=user_keys, keywords=user_keywords, visa_status=visa_status)
     logger.info("New jobs found: %d", len(new_job_ids))
 
     if not new_job_ids:
@@ -78,7 +83,7 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
 
     # 3. Score and filter
     logger.info("\n[STEP 2] Scoring and filtering jobs...")
-    qualified_ids, skipped_ids = check_eligibility(new_job_ids, user_id=user_id)
+    qualified_ids, skipped_ids = check_eligibility(new_job_ids, user_id=user_id, visa_status=visa_status)
     logger.info("Qualified: %d | Skipped: %d", len(qualified_ids), len(skipped_ids))
 
     if not qualified_ids:
@@ -159,13 +164,17 @@ if __name__ == "__main__":
         _row = _s.get(_US, user_id)
         _s.close()
         _user_keywords = None
-        if _row and _row.search_keywords:
-            try:
-                _user_keywords = _json.loads(_row.search_keywords)
-            except Exception:
-                pass
-        jobs = discover_jobs(user_id=user_id, keywords=_user_keywords)
+        _visa_status   = "f1"
+        if _row:
+            if _row.search_keywords:
+                try:
+                    _user_keywords = _json.loads(_row.search_keywords)
+                except Exception:
+                    pass
+            if _row.visa_status:
+                _visa_status = _row.visa_status
+        jobs = discover_jobs(user_id=user_id, keywords=_user_keywords, visa_status=_visa_status)
         if jobs:
-            check_eligibility(jobs, user_id=user_id)
+            check_eligibility(jobs, user_id=user_id, visa_status=_visa_status)
     else:
         run_pipeline(auto_apply=not args.no_apply, user_id=user_id)

@@ -240,14 +240,22 @@ def _score_role_match(title: str) -> tuple[float, str]:
     return 0.0, "Title does not directly match target roles"
 
 
-def score_job(job: Job) -> dict:
+_VISA_NEEDS_OPT_SCORE = {"f1", "cpt", "opt", "h1b"}
+
+
+def score_job(job: Job, visa_status: str = "f1") -> dict:
     text = f"{job.title} {job.description}"
 
     skill_score, matched_skills = _score_skills(text)
-    opt_score, opt_reason = _score_opt(text)
     seniority_score, seniority_reason = _score_seniority(text)
     industry_score, industry_reason = _score_industry(text)
     role_score, role_reason = _score_role_match(job.title)
+
+    if visa_status in _VISA_NEEDS_OPT_SCORE:
+        opt_score, opt_reason = _score_opt(text)
+    else:
+        # Working professional / other — no visa restriction scoring, redistribute points
+        opt_score, opt_reason = 20.0, "Visa scoring not applicable for this user type"
 
     total = skill_score + opt_score + seniority_score + industry_score + role_score
     total = round(min(total, 100), 1)
@@ -263,7 +271,7 @@ def score_job(job: Job) -> dict:
     return breakdown
 
 
-def check_eligibility(job_ids: list[str], user_id: str = "") -> tuple[list[str], list[str]]:
+def check_eligibility(job_ids: list[str], user_id: str = "", visa_status: str = "f1") -> tuple[list[str], list[str]]:
     """Score all pending jobs by ID. Returns (qualified_ids, skipped_ids)."""
     session = get_session()
     qualified = []
@@ -287,7 +295,7 @@ def check_eligibility(job_ids: list[str], user_id: str = "") -> tuple[list[str],
                                        detail=f"Hard skip: {job.skip_reason}"))
             continue
 
-        breakdown = score_job(job)
+        breakdown = score_job(job, visa_status=visa_status)
         score = breakdown["total"]
 
         job.match_score = score

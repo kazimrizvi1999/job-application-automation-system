@@ -335,6 +335,21 @@
         <p style="font-size:0.78rem;color:var(--muted);margin-bottom:10px">
           The pipeline scrapes LinkedIn, Indeed, and Simplify for these keywords. Add or remove to control what jobs get pulled.
         </p>
+
+        <!-- Visa status -->
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+          <label style="font-size:0.8rem;color:var(--muted);white-space:nowrap;font-weight:600">Visa / Status</label>
+          <select id="kw-visa-status" onchange="markUnsaved()" style="font-size:0.82rem;padding:5px 10px;border-radius:6px;border:1px solid var(--border)">
+            <option value="f1">F1 Student (OPT/CPT)</option>
+            <option value="opt">OPT</option>
+            <option value="cpt">CPT</option>
+            <option value="h1b">H1B</option>
+            <option value="professional">Working Professional</option>
+            <option value="other">Other</option>
+          </select>
+          <span style="font-size:0.75rem;color:var(--muted)">F1/OPT/CPT/H1B users get visa compatibility scoring</span>
+        </div>
+
         <div id="kw-chips" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
         <div style="display:flex;gap:8px">
           <input type="text" id="kw-input" placeholder="e.g. Software Engineer Intern" style="flex:1"
@@ -914,6 +929,8 @@ async function loadKeywords() {
   const s = await r.json();
   _keywords = s.search_keywords || [];
   document.getElementById('kw-min-score').value = s.min_match_score || 60;
+  const visaSel = document.getElementById('kw-visa-status');
+  if (visaSel && s.visa_status) visaSel.value = s.visa_status;
   renderKeywordChips();
 }
 
@@ -964,6 +981,8 @@ async function saveKeywords() {
   const current = await r.json();
   current.search_keywords = _keywords;
   current.min_match_score = parseInt(document.getElementById('kw-min-score').value) || 60;
+  const visaSel = document.getElementById('kw-visa-status');
+  if (visaSel) current.visa_status = visaSel.value;
   await authFetch('/api/settings', {
     method:  'POST',
     headers: {'Content-Type':'application/json'},
