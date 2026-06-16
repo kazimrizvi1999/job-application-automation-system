@@ -304,20 +304,30 @@ def _analyze_jd(job: Job, user_keys: dict | None = None) -> dict:
         return {"raw": raw}
 
 
+def _build_bullets_from_resume(resume: dict) -> dict:
+    """Build a BASE_BULLETS-compatible dict from a parsed resume_master dict."""
+    bullets = {}
+    for exp in resume.get("experience", []):
+        company = re.sub(r"[^\w]", "_", exp.get("company", "unknown"))[:20].lower()
+        title   = re.sub(r"[^\w]", "_", exp.get("title", "role"))[:20].lower()
+        key     = f"exp_{company}_{title}"
+        bullets[key] = exp.get("bullets", [])
+    for proj in resume.get("projects", []):
+        name = re.sub(r"[^\w]", "_", proj.get("name", "project"))[:20].lower()
+        bullets[f"proj_{name}"] = proj.get("bullets", [])
+    return bullets
+
+
 def _tailor_with_ai(resume: dict, job: Job, user_keys: dict | None = None) -> dict:
     # Step 1: Analyze JD
     jd_analysis = _analyze_jd(job, user_keys=user_keys)
     logger.info("JD Analysis complete: %s", jd_analysis.get("job_title", job.title))
 
-    # ✅ FIX — read raw LaTeX file directly, NOT json.dumps(resume)
-    base_resume_latex = TEMPLATE_PATH.read_text(encoding="utf-8")
-
-    # DEBUG — verify it's the real LaTeX file
-    print(f"Base resume length: {len(base_resume_latex)} chars")
-    print(f"Base resume preview: {base_resume_latex[:100]}")
-    assert len(base_resume_latex) > 1000, "Base resume LaTeX is empty or too short!"
-    assert "resumeItem" in base_resume_latex, "Base resume has no bullets — wrong file?"
-    logger.info("Base resume LaTeX loaded: %d chars", len(base_resume_latex))
+    # Build bullets from the user's own resume if available, else use hardcoded admin bullets
+    has_user_resume = bool(resume.get("experience") or resume.get("projects"))
+    active_bullets = _build_bullets_from_resume(resume) if has_user_resume else BASE_BULLETS
+    logger.info("Using %s bullets (%d sections)",
+                "user resume" if has_user_resume else "admin default", len(active_bullets))
 
     # Step 2: Detect role type and select instructions
     role_type = _detect_role_type(jd_analysis, job.title)
@@ -327,7 +337,7 @@ def _tailor_with_ai(resume: dict, job: Job, user_keys: dict | None = None) -> di
     # Step 3: Tailor resume using JD analysis + grounded base bullets
     user_prompt = RESUME_TAILOR_USER_PROMPT.format(
         jd_analysis=json.dumps(jd_analysis, indent=2),
-        base_bullets=json.dumps(BASE_BULLETS, indent=2),
+        base_bullets=json.dumps(active_bullets, indent=2),
         role_instructions=role_instructions,
     )
     raw = generate_with_system(RESUME_TAILOR_SYSTEM_PROMPT, user_prompt, max_tokens=3500, user_keys=user_keys)
@@ -540,7 +550,7 @@ def _render_docx_fallback(tailored: dict, job: Job, output_path: Path):
         section.top_margin = Inches(0.6)
         section.bottom_margin = Inches(0.6)
 
-    master_data = _load_master_resume()
+    master_data = _load_master_resume()  # admin only — this path is never called for non-admin
     c       = master_data.get("contact", {})
     c_name  = c.get("name", "")
     c_phone = c.get("phone", "")
@@ -696,6 +706,121 @@ def tailor_for_jd(jd_text: str, job_title: str = "Software Engineer", safe_name:
     }
 
 
+# ── Generic tailoring for non-admin users ─────────────────────────────────────
+
+_GENERIC_TAILOR_SYSTEM = """You are a resume tailoring assistant. Rewrite the experience and project bullets to better match the job description. NEVER fabricate — only reword what's already there."""
+
+_GENERIC_TAILOR_USER = """Tailor this resume for the job below. Return ONLY valid JSON.
+
+JOB DESCRIPTION:
+{job_description}
+
+RESUME (JSON):
+{resume_json}
+
+Return JSON with this exact structure:
+{{
+  "summary": "tailored 2-sentence summary",
+  "experience": [
+    {{"title": "...", "company": "...", "dates": "...", "bullets": ["rewritten bullet 1", ...]}}
+  ],
+  "projects": [
+    {{"name": "...", "tech": ["..."], "bullets": ["rewritten bullet 1", ...]}}
+  ],
+  "skills": {{same structure as input skills}},
+  "keywords_used": ["kw1", "kw2"],
+  "ats_score_estimate": 80
+}}"""
+
+
+def _tailor_generic_docx(master: dict, job: Job, output_path: Path, user_keys: dict | None = None) -> None:
+    """Tailor + render a DOCX for non-admin users using their parsed resume."""
+    prompt = _GENERIC_TAILOR_USER.format(
+        job_description=(job.description or "")[:2500],
+        resume_json=json.dumps({
+            "summary": master.get("summary", ""),
+            "experience": master.get("experience", []),
+            "projects": master.get("projects", []),
+            "skills": master.get("skills", {}),
+        }, indent=2)[:3000],
+    )
+    raw = generate_with_system(_GENERIC_TAILOR_SYSTEM, prompt, max_tokens=3500, user_keys=user_keys)
+    raw = re.sub(r"^```(?:json)?\s*", "", raw.strip())
+    raw = re.sub(r"\s*```$", "", raw)
+    match = re.search(r'\{.*\}', raw, re.DOTALL)
+    if match:
+        raw = match.group(0)
+    tailored = json.loads(raw)
+
+    # Render DOCX
+    doc = Document()
+    for section in doc.sections:
+        section.left_margin  = Inches(0.75)
+        section.right_margin = Inches(0.75)
+        section.top_margin   = Inches(0.6)
+        section.bottom_margin = Inches(0.6)
+
+    c = master.get("contact", {})
+
+    def _heading(text):
+        p = doc.add_paragraph()
+        r = p.add_run(text.upper())
+        r.bold = True; r.font.size = Pt(11)
+        p.paragraph_format.space_before = Pt(8)
+        p.paragraph_format.space_after  = Pt(2)
+
+    def _bullet(text):
+        p = doc.add_paragraph(style="List Bullet")
+        p.add_run(text).font.size = Pt(10)
+
+    # Header
+    h = doc.add_paragraph()
+    h.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    run = h.add_run(c.get("name", "").upper())
+    run.bold = True; run.font.size = Pt(16)
+    contact_line = " | ".join(filter(None, [c.get("phone",""), c.get("email",""), c.get("linkedin",""), c.get("github","")]))
+    cp = doc.add_paragraph(contact_line)
+    cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    cp.runs[0].font.size = Pt(9)
+
+    _heading("Summary")
+    doc.add_paragraph(tailored.get("summary", master.get("summary", "")))
+
+    _heading("Education")
+    for edu in master.get("education", []):
+        p = doc.add_paragraph()
+        p.add_run(edu.get("institution", "")).bold = True
+        p.add_run(f" — {edu.get('degree', '')}, {edu.get('dates', '')}")
+
+    _heading("Experience")
+    for exp in tailored.get("experience", master.get("experience", [])):
+        p = doc.add_paragraph()
+        p.add_run(f"{exp.get('title','')} — {exp.get('company','')}").bold = True
+        p.add_run(f"  {exp.get('dates','')}")
+        for b in exp.get("bullets", []):
+            _bullet(b)
+
+    _heading("Projects")
+    for proj in tailored.get("projects", master.get("projects", [])):
+        p = doc.add_paragraph()
+        p.add_run(proj.get("name", "")).bold = True
+        tech = proj.get("tech", [])
+        if tech:
+            p.add_run(f" | {', '.join(tech) if isinstance(tech, list) else tech}")
+        for b in proj.get("bullets", []):
+            _bullet(b)
+
+    _heading("Technical Skills")
+    for label, vals in tailored.get("skills", master.get("skills", {})).items():
+        p = doc.add_paragraph()
+        p.add_run(f"{label.replace('_',' ').title()}: ").bold = True
+        p.add_run(", ".join(vals) if isinstance(vals, list) else str(vals))
+
+    doc.save(str(output_path))
+    logger.info("Generic DOCX written: %s", output_path)
+    return tailored
+
+
 # ── Main entry point ──────────────────────────────────────────────────────────
 
 def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") -> tuple[str, str]:
@@ -703,26 +828,29 @@ def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") ->
     master = _load_master_resume(user_id=user_id)
 
     safe_name = re.sub(r"[^\w]", "_", f"{job.company}_{job.title}")[:50]
-    pdf_path = config.RESUMES_DIR / f"resume_{safe_name}.pdf"
+    pdf_path  = config.RESUMES_DIR / f"resume_{safe_name}.pdf"
     docx_path = config.RESUMES_DIR / f"resume_{safe_name}.docx"
-    tex_path = config.RESUMES_DIR / f"resume_{safe_name}.tex"
+    tex_path  = config.RESUMES_DIR / f"resume_{safe_name}.tex"
+
+    is_admin = not user_id
 
     try:
         logger.info("Tailoring resume for: %s @ %s", job.title, job.company)
-        tailored, role_type = _tailor_with_ai(master, job, user_keys=user_keys)
 
-        # Fill LaTeX template
-        latex_source = _fill_template(tailored, role_type=role_type)
-        tex_path.write_text(latex_source, encoding="utf-8")
-        logger.info("LaTeX source saved: %s", tex_path)
-
-        # Always generate DOCX first (works everywhere)
-        _render_docx_fallback(tailored, job, docx_path)
-
-        # Try to compile PDF — only store PDF ref if a real PDF was produced
-        pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
-        if not pdf_ok:
-            logger.warning("LaTeX compilation failed — DOCX only")
+        if is_admin:
+            # Admin: full LaTeX + DOCX pipeline using hardcoded template
+            tailored, role_type = _tailor_with_ai(master, job, user_keys=user_keys)
+            latex_source = _fill_template(tailored, role_type=role_type)
+            tex_path.write_text(latex_source, encoding="utf-8")
+            _render_docx_fallback(tailored, job, docx_path)
+            pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
+            if not pdf_ok:
+                logger.warning("LaTeX compilation failed — DOCX only")
+        else:
+            # Non-admin users: generic DOCX-only tailoring from their uploaded resume
+            tailored = _tailor_generic_docx(master, job, docx_path, user_keys=user_keys)
+            pdf_ok = False
+            logger.info("Generic DOCX tailoring complete for user %s", user_id)
 
         ats_score = tailored.get("ats_score_estimate", "N/A")
         keywords = ", ".join(tailored.get("keywords_used", [])[:8])
