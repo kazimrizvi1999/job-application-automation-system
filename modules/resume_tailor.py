@@ -821,6 +821,174 @@ def _tailor_generic_docx(master: dict, job: Job, output_path: Path, user_keys: d
     return tailored
 
 
+# ── Jake Gutierrez LaTeX builder for any user ─────────────────────────────────
+
+_USER_LATEX_PREAMBLE = r"""\documentclass[letterpaper,11pt]{article}
+\usepackage{latexsym}
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{verbatim}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\usepackage[english]{babel}
+\usepackage{tabularx}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\addtolength{\oddsidemargin}{-0.5in}
+\addtolength{\evensidemargin}{-0.5in}
+\addtolength{\textwidth}{1in}
+\addtolength{\topmargin}{-.5in}
+\addtolength{\textheight}{1.0in}
+
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+
+\titleformat{\section}{
+  \vspace{-4pt}\scshape\raggedright\large
+}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+
+\newcommand{\resumeItem}[1]{
+  \item\small{{#1 \vspace{-2pt}}}
+}
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+    \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeProjectHeading}[2]{
+    \item
+    \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
+      \small#1 & #2 \\
+    \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeSubItem}[1]{\resumeItem{#1}\vspace{-4pt}}
+\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+"""
+
+
+def _build_user_latex(tailored: dict, master: dict) -> str:
+    """Generate Jake Gutierrez LaTeX source from tailored + master resume dicts."""
+    e  = _escape_latex
+    bl = _bullets_to_latex
+
+    c = master.get("contact", {})
+
+    # Build contact line parts
+    contact_parts = []
+    if c.get("phone"):
+        contact_parts.append(e(c["phone"]))
+    if c.get("email"):
+        contact_parts.append(r"\href{mailto:" + c["email"] + r"}{\underline{" + e(c["email"]) + r"}}")
+    if c.get("linkedin"):
+        url = c["linkedin"] if c["linkedin"].startswith("http") else "https://" + c["linkedin"]
+        contact_parts.append(r"\href{" + url + r"}{\underline{" + e(c["linkedin"]) + r"}}")
+    if c.get("github"):
+        url = c["github"] if c["github"].startswith("http") else "https://" + c["github"]
+        contact_parts.append(r"\href{" + url + r"}{\underline{" + e(c["github"]) + r"}}")
+
+    contact_line = " $|$\n    ".join(contact_parts)
+
+    # Education
+    edu_lines = []
+    for edu in master.get("education", []):
+        edu_lines.append(
+            f"    \\resumeSubheading\n"
+            f"      {{{e(edu.get('institution',''))}}}{{{e(edu.get('location',''))}}}\n"
+            f"      {{{e(edu.get('degree',''))}}}{{{e(edu.get('dates',''))}}}"
+        )
+    edu_block = "\n".join(edu_lines)
+
+    # Experience
+    exp_lines = []
+    for exp in tailored.get("experience") or master.get("experience", []):
+        bullets_tex = bl(exp.get("bullets", []))
+        exp_lines.append(
+            f"    \\resumeSubheading\n"
+            f"      {{{e(exp.get('title',''))}}}{{{e(exp.get('dates',''))}}}\n"
+            f"      {{{e(exp.get('company',''))}}}{{{e(exp.get('location',''))}}}\n"
+            f"      \\resumeItemListStart\n"
+            f"        {bullets_tex}\n"
+            f"      \\resumeItemListEnd"
+        )
+    exp_block = "\n\n".join(exp_lines)
+
+    # Projects
+    proj_lines = []
+    for proj in tailored.get("projects") or master.get("projects", []):
+        tech = proj.get("tech", [])
+        tech_str = e(", ".join(tech) if isinstance(tech, list) else str(tech))
+        name_str = e(proj.get("name", ""))
+        heading = f"\\textbf{{{name_str}}}" + (f" $|$ \\emph{{{tech_str}}}" if tech_str else "")
+        bullets_tex = bl(proj.get("bullets", []))
+        proj_lines.append(
+            f"    \\resumeProjectHeading\n"
+            f"      {{{heading}}}{{}}\n"
+            f"      \\resumeItemListStart\n"
+            f"        {bullets_tex}\n"
+            f"      \\resumeItemListEnd"
+        )
+    proj_block = "\n\n".join(proj_lines)
+
+    # Skills
+    skills = tailored.get("skills") or master.get("skills", {})
+    skills_lines = []
+    for label, vals in skills.items():
+        if not vals:
+            continue
+        vals_str = e(", ".join(vals) if isinstance(vals, list) else str(vals))
+        label_str = e(label.replace("_", " ").title())
+        skills_lines.append(f"     \\textbf{{{label_str}}}{{: {vals_str}}} \\\\")
+    skills_block = "\n".join(skills_lines)
+
+    summary = e(tailored.get("summary") or master.get("summary", ""))
+
+    return (
+        _USER_LATEX_PREAMBLE +
+        "\n\\begin{document}\n\n"
+        "\\begin{center}\n"
+        f"    \\textbf{{\\Huge \\scshape {e(c.get('name',''))}}} \\\\ \\vspace{{1pt}}\n"
+        f"    \\small {contact_line}\n"
+        "\\end{center}\n\n"
+        "\\section{Summary}\n"
+        f"{summary}\n\n"
+        "\\section{Education}\n"
+        "  \\resumeSubHeadingListStart\n"
+        f"{edu_block}\n"
+        "  \\resumeSubHeadingListEnd\n\n"
+        "\\section{Experience}\n"
+        "  \\resumeSubHeadingListStart\n\n"
+        f"{exp_block}\n\n"
+        "  \\resumeSubHeadingListEnd\n\n"
+        "\\section{Projects}\n"
+        "  \\resumeSubHeadingListStart\n\n"
+        f"{proj_block}\n\n"
+        "  \\resumeSubHeadingListEnd\n\n"
+        "\\section{Technical Skills}\n"
+        " \\begin{itemize}[leftmargin=0.15in, label={}]\n"
+        "    \\small{\\item{\n"
+        f"{skills_block}\n"
+        "    }}\n"
+        " \\end{itemize}\n\n"
+        "\\end{document}\n"
+    )
+
+
 # ── PDF renderer (non-admin, no LaTeX) ───────────────────────────────────────
 
 def _render_pdf_reportlab(tailored: dict, master: dict, output_path: Path) -> bool:
@@ -938,9 +1106,13 @@ def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") ->
             if not pdf_ok:
                 logger.warning("LaTeX compilation failed — DOCX only")
         else:
-            # Non-admin users: generic DOCX + reportlab PDF from their uploaded resume
+            # Non-admin users: Jake Gutierrez LaTeX PDF + generic DOCX
             tailored = _tailor_generic_docx(master, job, docx_path, user_keys=user_keys)
-            pdf_ok = _render_pdf_reportlab(tailored, master, pdf_path)
+            latex_source = _build_user_latex(tailored, master)
+            pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
+            if not pdf_ok:
+                logger.warning("LaTeX compile failed — falling back to reportlab PDF")
+                pdf_ok = _render_pdf_reportlab(tailored, master, pdf_path)
             logger.info("Generic tailoring complete for user %s (pdf_ok=%s)", user_id, pdf_ok)
 
         ats_score = tailored.get("ats_score_estimate", "N/A")
