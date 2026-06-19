@@ -568,20 +568,37 @@ def _pick_relevant_achievements(master: dict, jd_text: str) -> str:
 
 
 def _write_cold_email(job: Job, contact_name: str, user_keys: dict | None = None) -> tuple[str, str]:
-    """Write a JD-tailored cold email from resume_master.json facts."""
+    """Write a JD-tailored cold email from resume master facts."""
     import json
+    master = {}
+    # Load from DB first (non-admin users), fall back to local file (admin)
     try:
-        master     = json.loads(Path(config.RESUME_MASTER_PATH).read_text(encoding="utf-8"))
+        from database.db import get_session
+        from database.models import UserSettings
+        s = get_session()
+        row = s.get(UserSettings, job.user_id) if job.user_id else None
+        s.close()
+        if row and row.resume_master:
+            master = json.loads(row.resume_master)
+    except Exception:
+        pass
+    if not master:
+        try:
+            master = json.loads(Path(config.RESUME_MASTER_PATH).read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    try:
         contact    = master.get("contact", {})
-        name       = contact.get("name", "Candidate")
+        name       = master.get("name") or contact.get("name", "Candidate")
         email_addr = contact.get("email", "")
         phone      = contact.get("phone", "")
         linkedin   = contact.get("linkedin", "")
-        visa       = master.get("work_authorization", master.get("visa_status", "OPT"))
+        visa       = master.get("visa_status_line") or master.get("work_authorization", "")
         summary    = master.get("cold_email_summary", "")
     except Exception:
         name = email_addr = phone = linkedin = visa = summary = ""
-        name = name or "Candidate"
+    name = name or "Candidate"
 
     greeting   = f"Hi {contact_name.split()[0].capitalize()}," if contact_name else "Hi,"
     jd_snippet = (job.description or "")[:1800]
