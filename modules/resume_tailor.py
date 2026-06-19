@@ -851,7 +851,7 @@ def _validate_tailored(tailored: dict, base: dict) -> dict:
     }
 
 
-def _render_jinja_latex(tailored_json: dict) -> str:
+def _render_jinja_latex(tailored_json: dict, master: dict | None = None) -> str:
     """Render Jake Gutierrez LaTeX from tailored JSON using Jinja2 template."""
     from jinja2 import Environment, FileSystemLoader
     template_path = Path(__file__).parent.parent / "resume_template.tex.jinja"
@@ -868,19 +868,20 @@ def _render_jinja_latex(tailored_json: dict) -> str:
     )
     env.filters["e"] = _escape_latex
 
-    # Build clean render context — maps both old and new schema keys
+    fb = master or {}  # fallback to master for any sections AI omitted
     ctx = {
-        "name":        tailored_json.get("name", ""),
-        "contact":     tailored_json.get("contact", {}),
+        "name":        tailored_json.get("name") or fb.get("name", ""),
+        "contact":     tailored_json.get("contact") or fb.get("contact", {}),
         "summary":     (tailored_json.get("summary") or
-                        tailored_json.get("summary_seed", "")),
-        "education":   tailored_json.get("education", []),
-        "experience":  tailored_json.get("experience", []),
-        "projects":    tailored_json.get("projects", []),
-        "skills":      tailored_json.get("skills", {}),
-        "achievements":tailored_json.get("achievements", []),
-        "font_size":   tailored_json.get("font_size", 11),
-        "target_pages":tailored_json.get("target_pages", 1),
+                        tailored_json.get("summary_seed") or
+                        fb.get("summary_seed", "")),
+        "education":   tailored_json.get("education") or fb.get("education", []),
+        "experience":  tailored_json.get("experience") or fb.get("experience", []),
+        "projects":    tailored_json.get("projects") or fb.get("projects", []),
+        "skills":      tailored_json.get("skills") or fb.get("skills", {}),
+        "achievements":tailored_json.get("achievements") or fb.get("achievements", []),
+        "font_size":   tailored_json.get("font_size") or fb.get("font_size", 11),
+        "target_pages":tailored_json.get("target_pages") or fb.get("target_pages", 1),
     }
     template = env.get_template(template_path.name)
     return template.render(**ctx)
@@ -896,7 +897,7 @@ def _tailor_pipeline(master: dict, job: Job, user_keys: dict | None = None, max_
     # Step 2 — Tailor
     prompt = _RESUME_TAILOR_PROMPT.format(
         jd_analysis=json.dumps(jd_analysis),
-        base_resume_json=json.dumps(master)[:4000],
+        base_resume_json=json.dumps(master)[:8000],
         years_experience=master.get("years_experience", 1),
         max_bullets_experience=master.get("max_bullets_experience", 3),
         max_bullets_project=master.get("max_bullets_project", 3),
@@ -1330,7 +1331,7 @@ def tailor_resume(job: Job, user_keys: dict | None = None, user_id: str = "") ->
 
             # Step 5 — Jinja2 LaTeX render
             try:
-                latex_source = _render_jinja_latex(tailored)
+                latex_source = _render_jinja_latex(tailored, master=master)
                 pdf_ok = _compile_latex_to_pdf(latex_source, pdf_path)
             except Exception as latex_err:
                 logger.warning("Jinja2 LaTeX render failed: %s — falling back", latex_err)
