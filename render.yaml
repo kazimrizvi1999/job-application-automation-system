@@ -36,7 +36,7 @@ services:
     name: ezapply-worker
     runtime: python
     plan: free
-    buildCommand: apt-get update -qq && apt-get install -y texlive-latex-base texlive-latex-extra texlive-fonts-recommended || true && pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt
     startCommand: celery -A tasks.celery_app worker --loglevel=info --concurrency=2
     envVars:
       - key: DATABASE_URL
