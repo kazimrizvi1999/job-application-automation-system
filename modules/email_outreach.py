@@ -567,7 +567,7 @@ def _pick_relevant_achievements(master: dict, jd_text: str) -> str:
     return "\n".join(top)
 
 
-def _write_cold_email(job: Job, contact_name: str) -> tuple[str, str]:
+def _write_cold_email(job: Job, contact_name: str, user_keys: dict | None = None) -> tuple[str, str]:
     """Write a JD-tailored cold email from resume_master.json facts."""
     import json
     try:
@@ -625,7 +625,7 @@ SUBJECT: <8-10 words, specific to this role>
 BODY:
 <email body starting with "{greeting}">"""
 
-    response = generate(prompt, max_tokens=600)
+    response = generate(prompt, max_tokens=600, user_keys=user_keys)
 
     subject = f"{job.title} — {name}"
     body    = response.strip()
@@ -719,7 +719,7 @@ def get_email_preview(job: Job, user_keys: dict | None = None) -> dict:
             "error": f"No email found automatically for {job.company}.{hint} Enter one manually."
         }
 
-    subject, body = _write_cold_email(job, name)
+    subject, body = _write_cold_email(job, name, user_keys=user_keys)
     return {
         "to": email,
         "contact_name": name or "HR / Hiring Manager",
