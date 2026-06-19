@@ -233,9 +233,11 @@ def preview_outreach(job_id):
 
     try:
         from modules.email_outreach import get_email_preview
+        from auth.user_keys import get_user_keys
+        user_keys = get_user_keys(uid)
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
             try:
-                result = ex.submit(get_email_preview, job).result(timeout=20)
+                result = ex.submit(get_email_preview, job, user_keys=user_keys).result(timeout=20)
             except concurrent.futures.TimeoutError:
                 return jsonify({"error": f"Email search timed out for {job.company}."}), 400
         if "error" in result:

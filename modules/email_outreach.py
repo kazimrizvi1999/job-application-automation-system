@@ -172,8 +172,8 @@ def _domain_exists(domain: str) -> bool:
 
 # ── Method 1: Hunter.io domain search ────────────────────────────────────────
 
-def _hunter_find_email(domain: str, company: str) -> list[dict]:
-    api_key = getattr(config, "HUNTER_API_KEY", "")
+def _hunter_find_email(domain: str, company: str, api_key: str = "") -> list[dict]:
+    api_key = api_key or getattr(config, "HUNTER_API_KEY", "")
     if not api_key or "your_" in api_key.lower():
         return []
     try:
@@ -207,8 +207,8 @@ def _hunter_find_email(domain: str, company: str) -> list[dict]:
 
 # ── Method 2: Hunter.io email finder ─────────────────────────────────────────
 
-def _hunter_email_finder(domain: str) -> list[dict]:
-    api_key = getattr(config, "HUNTER_API_KEY", "")
+def _hunter_email_finder(domain: str, api_key: str = "") -> list[dict]:
+    api_key = api_key or getattr(config, "HUNTER_API_KEY", "")
     if not api_key or "your_" in api_key.lower():
         return []
     # Only try 3 combinations to keep latency low
@@ -239,12 +239,12 @@ def _hunter_email_finder(domain: str) -> list[dict]:
 
 # ── Method 2c: Hunter.io email format (FREE — no quota impact) ────────────────
 
-def _hunter_get_format(domain: str) -> str:
+def _hunter_get_format(domain: str, api_key: str = "") -> str:
     """
     Returns the email pattern for a domain, e.g. '{first}.{last}'.
     This endpoint is FREE and does NOT count against the 25/month quota.
     """
-    api_key = getattr(config, "HUNTER_API_KEY", "")
+    api_key = api_key or getattr(config, "HUNTER_API_KEY", "")
     if not api_key or "your_" in api_key.lower():
         return ""
     try:
@@ -489,11 +489,13 @@ def _pick_best_email(candidates: list[dict]) -> dict:
 
 # ── Main waterfall ────────────────────────────────────────────────────────────
 
-def find_real_email(job: Job) -> tuple[str, str, str]:
+def find_real_email(job: Job, user_keys: dict | None = None) -> tuple[str, str, str]:
     """
     Find a real verified email for this job's company.
     Returns (email, name, source) or ("", "", "not_found").
     """
+    hunter_key = (user_keys or {}).get("hunter_api_key") or getattr(config, "HUNTER_API_KEY", "")
+
     domain = _extract_domain(job)
     if not domain:
         logger.warning("Could not determine domain for %s", job.company)
@@ -503,14 +505,14 @@ def find_real_email(job: Job) -> tuple[str, str, str]:
     all_candidates = []
 
     # 1. Hunter.io domain search
-    results = _hunter_find_email(domain, job.company)
+    results = _hunter_find_email(domain, job.company, api_key=hunter_key)
     all_candidates.extend(results)
     if all_candidates:
         logger.info("Found via Hunter.io domain search")
 
     # 2. Hunter.io email finder
     if not all_candidates:
-        results = _hunter_email_finder(domain)
+        results = _hunter_email_finder(domain, api_key=hunter_key)
         all_candidates.extend(results)
 
     # 3. Prospeo.io
@@ -702,13 +704,13 @@ def _send_email(
 
 # ── Preview + Send ────────────────────────────────────────────────────────────
 
-def get_email_preview(job: Job) -> dict:
+def get_email_preview(job: Job, user_keys: dict | None = None) -> dict:
     """Find real email + generate preview. Always returns preview — email may be empty."""
-    email, name, method = find_real_email(job)
+    email, name, method = find_real_email(job, user_keys=user_keys)
 
     if not email:
-        apis_set = any([
-            bool(getattr(config, "HUNTER_API_KEY", "")),
+        hunter_set = bool((user_keys or {}).get("hunter_api_key") or getattr(config, "HUNTER_API_KEY", ""))
+        apis_set = hunter_set or any([
             bool(getattr(config, "PROSPEO_API_KEY", "")),
             bool(getattr(config, "SNOV_USER_ID", "")),
         ])
