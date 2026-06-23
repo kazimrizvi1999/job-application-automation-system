@@ -1447,22 +1447,44 @@ async function openJob(jobId) {
   }
 }
 
+function _toSafeFilename(s) {
+  return (s || '').replace(/[^A-Za-z0-9_\-]/g, '_').replace(/_+/g, '_').slice(0, 40).replace(/^_|_$/g, '');
+}
+
 function showDownloads(jobId, hasCover, hasPdf = true) {
+  const job = _allJobs.find(j => j.job_id === jobId) || {};
+  const co  = _toSafeFilename(job.company);
+  const ttl = _toSafeFilename(job.title);
+
   document.getElementById('m-downloads').style.display = '';
-  document.getElementById('dl-resume-pdf').dataset.url  = hasPdf ? `/api/download/resume/${jobId}/pdf` : '';
-  document.getElementById('dl-resume-pdf').style.display = hasPdf ? '' : 'none';
-  document.getElementById('dl-resume-docx').dataset.url = `/api/download/resume/${jobId}/docx`;
-  document.getElementById('dl-resume-docx').style.display = '';
-  document.getElementById('dl-cover-pdf').dataset.url   = `/api/download/cover/${jobId}/pdf`;
-  document.getElementById('dl-cover-docx').dataset.url  = `/api/download/cover/${jobId}/docx`;
+
+  const rpdf = document.getElementById('dl-resume-pdf');
+  rpdf.dataset.url      = hasPdf ? `/api/download/resume/${jobId}/pdf` : '';
+  rpdf.dataset.filename = `Resume_${co}_${ttl}.pdf`;
+  rpdf.style.display    = hasPdf ? '' : 'none';
+
+  const rdocx = document.getElementById('dl-resume-docx');
+  rdocx.dataset.url      = `/api/download/resume/${jobId}/docx`;
+  rdocx.dataset.filename = `Resume_${co}_${ttl}.docx`;
+  rdocx.style.display    = '';
+
+  const cpdf = document.getElementById('dl-cover-pdf');
+  cpdf.dataset.url      = `/api/download/cover/${jobId}/pdf`;
+  cpdf.dataset.filename = `CoverLetter_${co}_${ttl}.pdf`;
+
+  const cdocx = document.getElementById('dl-cover-docx');
+  cdocx.dataset.url      = `/api/download/cover/${jobId}/docx`;
+  cdocx.dataset.filename = `CoverLetter_${co}_${ttl}.docx`;
+
   if (!hasCover) {
-    document.getElementById('dl-cover-pdf').style.display  = 'none';
-    document.getElementById('dl-cover-docx').style.display = 'none';
+    cpdf.style.display  = 'none';
+    cdocx.style.display = 'none';
   }
 }
 
-async function authDownload(btn, filename) {
-  const url = btn.dataset.url;
+async function authDownload(btn, fallbackFilename) {
+  const url      = btn.dataset.url;
+  const filename = btn.dataset.filename || fallbackFilename;
   if (!url) return;
   const session = await _supabase.auth.getSession();
   const token = session?.data?.session?.access_token;
