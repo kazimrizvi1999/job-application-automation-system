@@ -90,7 +90,6 @@ SEARCH_RADIUS_DAYS = int(os.getenv("SEARCH_RADIUS_DAYS", 2))
 DAILY_RUN_HOUR     = int(os.getenv("DAILY_RUN_HOUR", 8))
 DAILY_RUN_MINUTE   = int(os.getenv("DAILY_RUN_MINUTE", 0))
 DISABLE_PLAYWRIGHT = os.getenv("DISABLE_PLAYWRIGHT", "").lower() in ("1", "true", "yes")
-APIFY_API_KEY      = os.getenv("APIFY_API_KEY", "")
 
 SEARCH_KEYWORDS = [k.strip() for k in os.getenv(
     "SEARCH_KEYWORDS",

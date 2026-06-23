@@ -1,7 +1,6 @@
 """
 Job Discovery Module
-Scrapes LinkedIn and Indeed for US jobs, plus free remote APIs as supplements.
-Sources: LinkedIn (Playwright), Indeed (RSS), Remotive, Jobicy, JSearch (optional RapidAPI)
+Sources: LinkedIn (guest API, free), Indeed (RSS), Remotive, Jobicy, Simplify, JSearch (optional RapidAPI)
 """
 
 import hashlib
@@ -194,66 +193,103 @@ def _assign_to_user(session, pool_jobs: list, user_id: str) -> list[str]:
     return new_ids
 
 
-# ── Source: LinkedIn via Apify (curious_coder/linkedin-jobs-scraper) ──────────
+# ── Source: LinkedIn (public guest API — no auth, no Apify) ───────────────────
 
-def _apify_linkedin(search_urls: list[str], count: int = 50, source_tag: str = "linkedin") -> list[dict]:
-    """Call Apify LinkedIn Jobs Scraper actor and return normalized job dicts."""
-    if not config.APIFY_API_KEY:
-        logger.warning("APIFY_API_KEY not set — skipping LinkedIn via Apify")
-        return []
-    results = []
+def _fetch_linkedin(keyword: str, max_results: int = 50) -> list[dict]:
+    """
+    Scrape LinkedIn's public guest jobs endpoint. No login, no Apify needed.
+    Returns at most max_results listings.
+    """
     try:
-        resp = requests.post(
-            "https://api.apify.com/v2/acts/curious_coder~linkedin-jobs-scraper/run-sync-get-dataset-items",
-            params={"token": config.APIFY_API_KEY, "timeout": 120, "memory": 256},
-            json={"urls": search_urls, "count": count, "scrapeCompany": False},
-            timeout=150,
-        )
-        resp.raise_for_status()
-        for item in resp.json():
-            try:
-                title    = item.get("title", "")
-                company  = item.get("companyName", "")
-                location = item.get("location", "")
-                url      = item.get("link", "")
-                if url and "?" in url:
-                    url = url.split("?")[0]
-                posted_str = item.get("postedAt", "")
-                posted = None
-                if posted_str:
-                    try:
-                        posted = datetime.fromisoformat(posted_str[:10])
-                    except (ValueError, TypeError):
-                        pass
-                if title and company and url:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        logger.warning("beautifulsoup4 not installed — skipping LinkedIn scrape")
+        return []
+
+    is_intern = any(w in keyword.lower() for w in ["intern", "internship"])
+    job_type  = "I" if is_intern else "F,P"
+    results: list[dict] = []
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+
+    for start in range(0, max_results, 25):
+        try:
+            url = (
+                "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?"
+                f"keywords={quote_plus(keyword)}"
+                "&location=United%20States"
+                "&geoId=103644278"
+                f"&f_JT={job_type}"
+                "&f_TPR=r604800"   # past week
+                f"&start={start}"
+            )
+            resp = requests.get(url, headers=headers, timeout=20)
+            if resp.status_code in (429, 403, 400):
+                logger.info("LinkedIn guest API returned %d for '%s' — stopping", resp.status_code, keyword)
+                break
+            if resp.status_code != 200:
+                break
+
+            soup = BeautifulSoup(resp.text, "lxml")
+            cards = soup.find_all("li")
+            if not cards:
+                break
+
+            for card in cards:
+                try:
+                    # LinkedIn guest API class names (as of 2024-2025)
+                    title_el   = (
+                        card.find("h3", class_="base-search-card__title") or
+                        card.find("h3", class_=lambda c: c and "title" in c)
+                    )
+                    company_el = (
+                        card.find("h4", class_="base-search-card__subtitle") or
+                        card.find("a",  class_=lambda c: c and "company" in c) or
+                        card.find("h4", class_=lambda c: c and "subtitle" in c)
+                    )
+                    loc_el = (
+                        card.find("span", class_="job-search-card__location") or
+                        card.find("span", class_=lambda c: c and "location" in c)
+                    )
+                    link_el = card.find("a", class_="base-card__full-link", href=True) or card.find("a", href=True)
+
+                    title    = title_el.get_text(strip=True)   if title_el   else ""
+                    company  = company_el.get_text(strip=True) if company_el else ""
+                    location = loc_el.get_text(strip=True)     if loc_el     else "United States"
+                    href     = link_el["href"]                  if link_el    else ""
+
+                    if href and "?" in href:
+                        href = href.split("?")[0]
+
+                    if not title or not href:
+                        continue
+
                     results.append({
                         "title": title,
                         "company": company,
                         "location": location,
-                        "url": url,
-                        "description": item.get("descriptionText") or f"{title} {company} {location}",
-                        "date_posted": posted,
-                        "source": source_tag,
+                        "url": href,
+                        "description": f"{title} at {company}. Location: {location}.",
+                        "date_posted": None,
+                        "source": "linkedin",
                         "easy_apply": True,
                     })
-            except Exception:
-                continue
-    except Exception as e:
-        logger.warning("Apify LinkedIn scrape failed: %s", e)
-    logger.info("Apify LinkedIn (%s): %d listings", source_tag, len(results))
+                except Exception:
+                    continue
+
+            time.sleep(1.5)  # polite delay between pages
+        except Exception as e:
+            logger.warning("LinkedIn guest scrape failed for '%s' at start=%d: %s", keyword, start, e)
+            break
+
+    logger.info("LinkedIn guest: %d listings for '%s'", len(results), keyword)
     return results
-
-
-def _fetch_linkedin(keyword: str) -> list[dict]:
-    is_intern = any(w in keyword.lower() for w in ["intern", "internship"])
-    job_type  = "&f_JT=I" if is_intern else "&f_JT=F%2CP%2CI"
-    url = (
-        "https://www.linkedin.com/jobs/search/?"
-        f"keywords={quote_plus(keyword)}"
-        "&location=United%20States&geoId=103644278"
-        "&f_TPR=r604800" + job_type + "&f_LF=f_EA&sortBy=DD"
-    )
-    return _apify_linkedin([url], count=50, source_tag="linkedin")
 
 
 # ── Source: Indeed (RSS feed — reliable, no JS needed) ────────────────────────
@@ -460,7 +496,7 @@ def _fetch_simplify_internships() -> list[dict]:
     return results
 
 
-# ── Source: LinkedIn internship search via Apify ──────────────────────────────
+# ── Source: LinkedIn internship search (free guest API) ───────────────────────
 
 def _fetch_linkedin_internships() -> list[dict]:
     intern_keywords = [
@@ -470,14 +506,15 @@ def _fetch_linkedin_internships() -> list[dict]:
         "SWE Intern",
         "Software Developer Intern",
     ]
-    urls = [
-        "https://www.linkedin.com/jobs/search/?"
-        f"keywords={quote_plus(kw)}"
-        "&location=United%20States&geoId=103644278"
-        "&f_JT=I&f_TPR=r604800&f_LF=f_EA&sortBy=DD"
-        for kw in intern_keywords
-    ]
-    return _apify_linkedin(urls, count=100, source_tag="linkedin-intern")
+    results: list[dict] = []
+    for kw in intern_keywords:
+        batch = _fetch_linkedin(kw, max_results=25)
+        for r in batch:
+            r["source"] = "linkedin-intern"
+        results.extend(batch)
+        time.sleep(2)
+    logger.info("LinkedIn internships (guest): %d total listings", len(results))
+    return results
 
 
 # ── Source: Indeed internship search ──────────────────────────────────────────
