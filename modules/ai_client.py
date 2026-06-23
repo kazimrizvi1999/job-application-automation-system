@@ -30,7 +30,7 @@ def generate(prompt: str, max_tokens: int = 2000, user_keys: dict | None = None)
     primary = keys.get("ai_provider", config.AI_PROVIDER)
 
     # Build provider order: primary first, then free fallbacks
-    order = [primary] + [p for p in ("groq", "gemini", "openrouter") if p != primary]
+    order = [primary] + [p for p in ("groq", "gemini") if p != primary]
 
     last_err = None
     for provider in order:
@@ -135,7 +135,7 @@ def generate_with_system(
 ) -> str:
     """Send a prompt with a separate system prompt. Falls back across free providers on rate-limit."""
     keys      = _resolve_keys(user_keys)
-    providers = [provider] + [p for p in ("groq", "gemini", "openrouter") if p != provider]
+    providers = [provider] + [p for p in ("groq", "gemini") if p != provider]
     last_err  = None
     for prov in providers:
         try:
@@ -144,9 +144,6 @@ def generate_with_system(
                     system_prompt, user_prompt, max_tokens,
                     api_key=keys.get("gemini_api_key"),
                 )
-            elif prov == "openrouter":
-                combined = f"System: {system_prompt}\n\nUser: {user_prompt}"
-                return _openrouter(combined, max_tokens, api_key=keys.get("openrouter_api_key"))
             else:
                 return _groq_with_system(
                     system_prompt, user_prompt, max_tokens,
