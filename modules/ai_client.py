@@ -30,7 +30,7 @@ def generate(prompt: str, max_tokens: int = 2000, user_keys: dict | None = None)
     primary = keys.get("ai_provider", config.AI_PROVIDER)
 
     # Build provider order: primary first, then free fallbacks
-    order = [primary] + [p for p in ("groq", "gemini") if p != primary]
+    order = [primary] + [p for p in ("groq", "gemini", "openrouter") if p != primary]
 
     last_err = None
     for provider in order:
@@ -39,6 +39,8 @@ def generate(prompt: str, max_tokens: int = 2000, user_keys: dict | None = None)
                 return _claude(prompt, max_tokens)
             elif provider == "gemini":
                 return _gemini(prompt, max_tokens, api_key=keys.get("gemini_api_key"))
+            elif provider == "openrouter":
+                return _openrouter(prompt, max_tokens, api_key=keys.get("openrouter_api_key"))
             else:
                 return _groq(prompt, max_tokens, api_key=keys.get("groq_api_key"))
         except Exception as e:
@@ -98,6 +100,32 @@ def _groq(prompt: str, max_tokens: int, api_key: str | None = None) -> str:
     return response.choices[0].message.content.strip()
 
 
+def _openrouter(prompt: str, max_tokens: int, api_key: str | None = None) -> str:
+    import requests
+    key = api_key or config.OPENROUTER_API_KEY
+    if not key:
+        raise ValueError("No OpenRouter API key configured")
+    resp = requests.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://ezapply-web.onrender.com",
+        },
+        json={
+            "model": config.OPENROUTER_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": max_tokens,
+            "temperature": 0.4,
+        },
+        timeout=60,
+    )
+    if resp.status_code == 429:
+        raise RuntimeError(f"429 rate_limit OpenRouter")
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"].strip()
+
+
 def generate_with_system(
     system_prompt: str,
     user_prompt: str,
@@ -107,7 +135,7 @@ def generate_with_system(
 ) -> str:
     """Send a prompt with a separate system prompt. Falls back across free providers on rate-limit."""
     keys      = _resolve_keys(user_keys)
-    providers = [provider] + [p for p in ("groq", "gemini") if p != provider]
+    providers = [provider] + [p for p in ("groq", "gemini", "openrouter") if p != provider]
     last_err  = None
     for prov in providers:
         try:
@@ -116,6 +144,9 @@ def generate_with_system(
                     system_prompt, user_prompt, max_tokens,
                     api_key=keys.get("gemini_api_key"),
                 )
+            elif prov == "openrouter":
+                combined = f"System: {system_prompt}\n\nUser: {user_prompt}"
+                return _openrouter(combined, max_tokens, api_key=keys.get("openrouter_api_key"))
             else:
                 return _groq_with_system(
                     system_prompt, user_prompt, max_tokens,
