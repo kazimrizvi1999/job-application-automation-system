@@ -10,7 +10,7 @@ import config
 
 logger = logging.getLogger(__name__)
 
-DAILY_LIMIT = 20
+DAILY_LIMIT = int(__import__('os').getenv("DAILY_TAILOR_LIMIT", "200"))
 
 
 def _get_redis():
