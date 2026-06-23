@@ -100,7 +100,7 @@ def _save_to_pool(session, raw: dict) -> bool:
     if date_posted:
         if date_posted.tzinfo is None:
             date_posted = date_posted.replace(tzinfo=timezone.utc)
-        if date_posted < datetime.now(timezone.utc) - timedelta(days=7):
+        if date_posted < datetime.now(timezone.utc) - timedelta(days=3):
             return False
 
     sh = _source_hash(url, title, company)
@@ -311,7 +311,7 @@ def _fetch_indeed(keyword: str) -> list[dict]:
             "https://www.indeed.com/rss?"
             f"q={quote_plus(keyword + ' OPT sponsorship')}"
             "&l=United+States"
-            "&fromage=2"
+            "&fromage=3"
             "&sort=date"
             "&limit=50"
         )
@@ -487,8 +487,7 @@ def _fetch_simplify_internships() -> list[dict]:
                 location = ", ".join(locations[:2]) if locations else "United States"
                 date_updated = item.get("date_updated", 0)
                 posted = datetime.fromtimestamp(date_updated, tz=timezone.utc) if date_updated else None
-                # Simplify is a curated live list — use a 14-day window (not SEARCH_RADIUS_DAYS)
-                cutoff = datetime.now(timezone.utc) - timedelta(days=14)
+                cutoff = datetime.now(timezone.utc) - timedelta(days=3)
                 if posted and posted < cutoff:
                     continue
                 results.append({

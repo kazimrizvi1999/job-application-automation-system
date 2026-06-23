@@ -86,7 +86,7 @@ LINKEDIN_PASSWORD = _clean(os.getenv("LINKEDIN_PASSWORD", ""))
 
 # ── Pipeline defaults (overridden by per-user settings in DB) ─────────────────
 
-SEARCH_RADIUS_DAYS = int(os.getenv("SEARCH_RADIUS_DAYS", 2))
+SEARCH_RADIUS_DAYS = int(os.getenv("SEARCH_RADIUS_DAYS", 3))
 DAILY_RUN_HOUR     = int(os.getenv("DAILY_RUN_HOUR", 8))
 DAILY_RUN_MINUTE   = int(os.getenv("DAILY_RUN_MINUTE", 0))
 DISABLE_PLAYWRIGHT = os.getenv("DISABLE_PLAYWRIGHT", "").lower() in ("1", "true", "yes")
