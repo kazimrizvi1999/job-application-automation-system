@@ -269,16 +269,16 @@ def send_outreach(job_id):
 
 # ── Downloads ─────────────────────────────────────────────────────────────────
 
-def _serve_file(storage_ref: str | None, bucket: str):
+def _serve_file(storage_ref: str | None, bucket: str, filename: str | None = None):
     """
     Serve a file by its storage reference.
     - If storage_ref is a Supabase Storage path (no leading /), redirect to signed URL.
-    - If storage_ref is a local absolute path, serve directly.
+    - filename: if provided, appended as ?download=<filename> so the browser saves with that name.
     """
     if not storage_ref:
         return "File not generated yet", 404
 
-    # Reject any local filesystem path — only Supabase Storage keys (no drive letter, no leading /) are valid
+    # Reject any local filesystem path — only Supabase Storage keys are valid
     import re as _re
     if _re.match(r'^[A-Za-z]:[/\\]', storage_ref) or storage_ref.startswith('/') or '\\' in storage_ref:
         return jsonify({"error": "File not available — please re-tailor this job"}), 404
@@ -288,11 +288,21 @@ def _serve_file(storage_ref: str | None, bucket: str):
         try:
             from storage.supabase_storage import get_signed_url
             url = get_signed_url(bucket, storage_ref, expires_in=300)
+            if filename:
+                sep = "&" if "?" in url else "?"
+                from urllib.parse import quote
+                url = f"{url}{sep}download={quote(filename)}"
             return redirect(url)
         except Exception as exc:
             return f"Could not generate download link: {exc}", 500
 
     return "File not available", 404
+
+
+def _safe_name(s: str) -> str:
+    """Strip special chars for use in a filename."""
+    import re as _re
+    return _re.sub(r'[^A-Za-z0-9_\-]', '_', (s or "").strip())[:40].strip('_')
 
 
 @app.route("/api/download/resume/<job_id>/<fmt>")
@@ -307,7 +317,9 @@ def download_resume(job_id, fmt):
     if not job:
         return "Not found", 404
     ref = job.tailored_resume_pdf if fmt == "pdf" else job.tailored_resume_docx
-    return _serve_file(ref, BUCKET_RESUMES)
+    ext = "pdf" if fmt == "pdf" else "docx"
+    filename = f"Resume_{_safe_name(job.company)}_{_safe_name(job.title)}.{ext}"
+    return _serve_file(ref, BUCKET_RESUMES, filename=filename)
 
 
 @app.route("/api/download/cover/<job_id>/<fmt>")
@@ -322,7 +334,9 @@ def download_cover(job_id, fmt):
     if not job:
         return "Not found", 404
     ref = job.cover_letter_pdf if fmt == "pdf" else job.cover_letter_docx
-    return _serve_file(ref, BUCKET_COVER_LETTERS)
+    ext = "pdf" if fmt == "pdf" else "docx"
+    filename = f"CoverLetter_{_safe_name(job.company)}_{_safe_name(job.title)}.{ext}"
+    return _serve_file(ref, BUCKET_COVER_LETTERS, filename=filename)
 
 
 # ── Pipeline runner ───────────────────────────────────────────────────────────
