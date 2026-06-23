@@ -248,6 +248,9 @@ def _fetch_linkedin(keyword: str, max_results: int = 50) -> list[dict]:
             if not cards:
                 break
 
+            if start == 0 and cards:
+                logger.info("LinkedIn card sample HTML: %s", str(cards[0])[:600])
+
             for card in cards:
                 try:
                     # Try structured class names first, then fall back to any text/link in card
@@ -491,9 +494,9 @@ def _fetch_simplify_internships() -> list[dict]:
                 if not apply_url:
                     continue
                 location = ", ".join(locations[:2]) if locations else "United States"
-                date_updated = item.get("date_updated", 0)
-                posted = datetime.fromtimestamp(date_updated, tz=timezone.utc) if date_updated else None
-                # is_visible=True already means the listing is active — no date filter needed
+                # Don't set date_posted for Simplify — is_visible=True is the freshness gate.
+                # Setting a date would trigger the pool's 3-day filter and drop all listings.
+                posted = None
                 results.append({
                     "title": title,
                     "company": company,
