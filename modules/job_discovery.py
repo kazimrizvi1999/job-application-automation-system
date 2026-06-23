@@ -95,6 +95,14 @@ def _save_to_pool(session, raw: dict) -> bool:
         return False
     if _is_non_us(title, raw.get("location", "")):
         return False
+    # Reject listings older than the search window (allow None — source didn't provide a date)
+    date_posted = raw.get("date_posted")
+    if date_posted:
+        if date_posted.tzinfo is None:
+            date_posted = date_posted.replace(tzinfo=timezone.utc)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=config.SEARCH_RADIUS_DAYS)
+        if date_posted < cutoff:
+            return False
 
     sh = _source_hash(url, title, company)
     if session.query(RawJob).filter_by(source_hash=sh).first():
@@ -480,6 +488,10 @@ def _fetch_simplify_internships() -> list[dict]:
                 location = ", ".join(locations[:2]) if locations else "United States"
                 date_updated = item.get("date_updated", 0)
                 posted = datetime.fromtimestamp(date_updated, tz=timezone.utc) if date_updated else None
+                # Skip listings not updated within the search window
+                cutoff = datetime.now(timezone.utc) - timedelta(days=config.SEARCH_RADIUS_DAYS)
+                if posted and posted < cutoff:
+                    continue
                 results.append({
                     "title": title,
                     "company": company,
