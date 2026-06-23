@@ -250,21 +250,27 @@ def _fetch_linkedin(keyword: str, max_results: int = 50) -> list[dict]:
 
             for card in cards:
                 try:
-                    # LinkedIn guest API class names (as of 2024-2025)
-                    title_el   = (
-                        card.find("h3", class_="base-search-card__title") or
-                        card.find("h3", class_=lambda c: c and "title" in c)
+                    # Try structured class names first, then fall back to any text/link in card
+                    title_el = (
+                        card.find(class_="base-search-card__title") or
+                        card.find("h3") or
+                        card.find("h2")
                     )
                     company_el = (
-                        card.find("h4", class_="base-search-card__subtitle") or
-                        card.find("a",  class_=lambda c: c and "company" in c) or
-                        card.find("h4", class_=lambda c: c and "subtitle" in c)
+                        card.find(class_="base-search-card__subtitle") or
+                        card.find("h4") or
+                        card.find(class_=lambda c: c and "company" in c.lower())
                     )
                     loc_el = (
-                        card.find("span", class_="job-search-card__location") or
-                        card.find("span", class_=lambda c: c and "location" in c)
+                        card.find(class_="job-search-card__location") or
+                        card.find(class_=lambda c: c and "location" in c.lower())
                     )
-                    link_el = card.find("a", class_="base-card__full-link", href=True) or card.find("a", href=True)
+                    # Prefer the full-link anchor, otherwise any /jobs/view/ href
+                    link_el = card.find("a", class_="base-card__full-link", href=True)
+                    if not link_el:
+                        link_el = card.find("a", href=lambda h: h and "/jobs/view/" in h)
+                    if not link_el:
+                        link_el = card.find("a", href=True)
 
                     title    = title_el.get_text(strip=True)   if title_el   else ""
                     company  = company_el.get_text(strip=True) if company_el else ""
@@ -487,9 +493,7 @@ def _fetch_simplify_internships() -> list[dict]:
                 location = ", ".join(locations[:2]) if locations else "United States"
                 date_updated = item.get("date_updated", 0)
                 posted = datetime.fromtimestamp(date_updated, tz=timezone.utc) if date_updated else None
-                cutoff = datetime.now(timezone.utc) - timedelta(days=3)
-                if posted and posted < cutoff:
-                    continue
+                # is_visible=True already means the listing is active — no date filter needed
                 results.append({
                     "title": title,
                     "company": company,
