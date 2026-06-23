@@ -116,18 +116,8 @@ def api_jobs():
     session = get_session()
     uid     = current_user_id()
 
-    q = session.query(Job).filter(Job.user_id == uid)
-    jobs = q.order_by(Job.date_found.desc(), Job.match_score.desc()).all()
-
-    search = request.args.get("search", "").lower()
-    if search:
-        jobs = [
-            j for j in jobs
-            if search in j.title.lower()
-            or search in (j.company or "").lower()
-            or search in (j.location or "").lower()
-        ]
-
+    jobs = session.query(Job).filter(Job.user_id == uid)\
+        .order_by(Job.date_found.desc(), Job.match_score.desc()).all()
     result = [_job_to_dict(j) for j in jobs]
     session.close()
     return jsonify(result)

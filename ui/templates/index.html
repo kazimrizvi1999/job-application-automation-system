@@ -1250,7 +1250,7 @@ function filterJobs() {
              !j.company.toLowerCase().includes(q) &&
              !(j.location||'').toLowerCase().includes(q)) return false;
     if (status !== 'all' && j.status !== status) return false;
-    if (source !== 'all' && (j.source||'').toLowerCase() !== source) return false;
+    if (source !== 'all' && !(j.source||'').toLowerCase().startsWith(source)) return false;
     if (minScore > 0 && (j.match_score || 0) < minScore) return false;
     if (cutoff && j.date_found_iso && new Date(j.date_found_iso) < cutoff) return false;
     if (resume === 'yes' && !j.has_resume) return false;
