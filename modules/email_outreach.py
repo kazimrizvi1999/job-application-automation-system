@@ -353,6 +353,30 @@ def _snov_find_email(domain: str) -> list[dict]:
 
 # ── Method 5: SMTP email verification (FREE — no API, no quota) ──────────────
 
+def _verify_email_hunter(email: str, api_key: str) -> bool:
+    """Use Hunter.io's free email verifier to check deliverability."""
+    if not api_key:
+        return True  # no key → can't verify, assume ok
+    try:
+        import requests as _req
+        resp = _req.get(
+            "https://api.hunter.io/v2/email-verifier",
+            params={"email": email, "api_key": api_key},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return True  # verifier unavailable → don't block
+        data = resp.json().get("data", {})
+        status = data.get("status", "")
+        # "deliverable" = safe to send; "risky" = might bounce; "undeliverable" = skip
+        if status == "undeliverable":
+            logger.warning("Hunter verifier: %s is undeliverable — skipping", email)
+            return False
+        return True
+    except Exception:
+        return True  # network error → don't block sending
+
+
 def _verify_email_smtp(email: str) -> bool:
     """
     Verify an email address by connecting to the company's mail server
@@ -538,6 +562,19 @@ def find_real_email(job: Job, user_keys: dict | None = None) -> tuple[str, str, 
     best = _pick_best_email(all_candidates)
     logger.info("Best email: %s (%s) via %s",
                 best["email"], best.get("position", "—"), best.get("source"))
+
+    # Verify the chosen email before returning it
+    if not _verify_email_hunter(best["email"], hunter_key):
+        # Try next best candidate
+        remaining = [c for c in all_candidates if c["email"] != best["email"]]
+        if remaining:
+            best = _pick_best_email(remaining)
+            if not _verify_email_hunter(best["email"], hunter_key):
+                logger.warning("All found emails undeliverable for %s", job.company)
+                return "", "", "undeliverable"
+        else:
+            return "", "", "undeliverable"
+
     return best["email"], best.get("name", ""), best.get("source", "")
 
 
