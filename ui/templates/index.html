@@ -770,6 +770,7 @@
       <div class="ctrl-row">
         <button class="btn btn-primary" id="run-btn" onclick="runPipeline()">▶ Run</button>
         <button class="btn btn-ghost btn-sm" id="stop-btn" onclick="stopPipeline()" style="display:none">■ Stop</button>
+        <button class="btn btn-ghost btn-sm" onclick="clearScrapeCache()" title="Force re-scrape all sources on next run">↺ Clear Cache</button>
         <span id="run-status" style="font-size:0.82rem;color:var(--muted)"></span>
       </div>
       <div class="pipeline-log" id="pipeline-log"></div>
@@ -1735,6 +1736,22 @@ async function runPipeline(force = false) {
       loadJobs();
     }
   };
+}
+
+async function clearScrapeCache() {
+  const status = document.getElementById('run-status');
+  status.textContent = 'Clearing cache…';
+  try {
+    const res = await authFetch('/api/pipeline/clear-cache', { method: 'POST' });
+    const data = await res.json();
+    if (data.ok) {
+      status.textContent = `Cache cleared (${data.deleted} entries). Next run will re-scrape all sources.`;
+    } else {
+      status.textContent = 'Failed: ' + (data.error || 'unknown error');
+    }
+  } catch (e) {
+    status.textContent = 'Error: ' + e.message;
+  }
 }
 
 async function stopPipeline() {

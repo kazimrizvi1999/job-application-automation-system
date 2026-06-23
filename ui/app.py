@@ -375,6 +375,23 @@ def run_pipeline():
     return jsonify({"ok": True, "mode": mode})
 
 
+@app.route("/api/pipeline/clear-cache", methods=["POST"])
+@require_auth
+def clear_scrape_cache():
+    """Delete all scrape_cache rows so every source re-scrapes on next Discover run."""
+    from database.models import ScrapeCache
+    session = get_session()
+    try:
+        deleted = session.query(ScrapeCache).delete()
+        session.commit()
+        return jsonify({"ok": True, "deleted": deleted})
+    except Exception as e:
+        session.rollback()
+        return jsonify({"error": str(e)}), 500
+    finally:
+        session.close()
+
+
 @app.route("/api/pipeline/stop", methods=["POST"])
 @require_auth
 def stop_pipeline():
