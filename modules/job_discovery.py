@@ -87,7 +87,11 @@ def _mark_scraped(session, cache_key: str, count: int) -> None:
 
 
 def _save_to_pool(session, raw: dict) -> bool:
-    """Upsert one raw listing into the global pool. Returns True if newly added."""
+    """
+    Upsert one raw listing into the global pool.
+    - New listing: insert and return True.
+    - Existing listing: refresh scraped_at so it stays in the 48h pool window, return False.
+    """
     url     = raw.get("url", "")
     title   = raw.get("title", "")
     company = raw.get("company", "")
@@ -95,7 +99,7 @@ def _save_to_pool(session, raw: dict) -> bool:
         return False
     if _is_non_us(title, raw.get("location", "")):
         return False
-    # Reject listings older than 7 days (allow None — source didn't provide a date)
+    # Reject listings with a known date older than 3 days (None = unknown date, let through)
     date_posted = raw.get("date_posted")
     if date_posted:
         if date_posted.tzinfo is None:
@@ -104,7 +108,11 @@ def _save_to_pool(session, raw: dict) -> bool:
             return False
 
     sh = _source_hash(url, title, company)
-    if session.query(RawJob).filter_by(source_hash=sh).first():
+    existing = session.query(RawJob).filter_by(source_hash=sh).first()
+    if existing:
+        # Refresh timestamp so _get_pool_jobs includes it again
+        existing.scraped_at = datetime.utcnow()
+        session.commit()
         return False
 
     session.add(RawJob(
@@ -247,9 +255,6 @@ def _fetch_linkedin(keyword: str, max_results: int = 50) -> list[dict]:
             cards = soup.find_all("li")
             if not cards:
                 break
-
-            if start == 0 and cards:
-                logger.info("LinkedIn card sample HTML: %s", str(cards[0])[:600])
 
             for card in cards:
                 try:
