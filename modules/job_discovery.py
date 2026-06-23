@@ -108,9 +108,12 @@ def _save_to_pool(session, raw: dict) -> bool:
             return False
 
     sh = _source_hash(url, title, company)
-    existing = session.query(RawJob).filter_by(source_hash=sh).first()
+    # Check by hash first, then fall back to URL to catch cross-source dupes
+    existing = (
+        session.query(RawJob).filter_by(source_hash=sh).first() or
+        session.query(RawJob).filter_by(url=url).first()
+    )
     if existing:
-        # Refresh timestamp so _get_pool_jobs includes it again
         existing.scraped_at = datetime.utcnow()
         session.commit()
         return False
