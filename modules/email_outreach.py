@@ -368,11 +368,16 @@ def _verify_email_hunter(email: str, api_key: str) -> bool:
             return True  # verifier unavailable → don't block
         data = resp.json().get("data", {})
         status = data.get("status", "")
-        # "deliverable" = safe to send; "risky" = might bounce; "undeliverable" = skip
-        if status == "undeliverable":
-            logger.warning("Hunter verifier: %s is undeliverable — skipping", email)
+        score  = data.get("score", 0)
+        logger.info("Hunter verify %s → status=%s score=%s", email, status, score)
+        # Only send to explicitly deliverable emails — skip risky and undeliverable
+        if status in ("undeliverable", "risky"):
+            logger.warning("Hunter verifier: %s is %s — skipping", email, status)
             return False
-        return True
+        if status == "deliverable":
+            return True
+        # Unknown status — only send if confidence score is high enough
+        return int(score) >= 70
     except Exception:
         return True  # network error → don't block sending
 
