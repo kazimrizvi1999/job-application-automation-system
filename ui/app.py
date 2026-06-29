@@ -24,11 +24,13 @@ from auth.middleware import require_auth, current_user_id
 from auth.encryption import encrypt, decrypt
 from database.db import get_session, init_db
 from database.models import ApplicationLog, Job, UserSettings
+from ui.security_headers import apply_security_headers
 import config
 
 # ── App setup ─────────────────────────────────────────────────────────────────
 
 app = Flask(__name__)
+apply_security_headers(app)
 
 BASE_DIR = Path(__file__).parent.parent
 
