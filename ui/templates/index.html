@@ -5,6 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>ezApply</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+  <script>
+    // Must be declared before body renders — inline onclick buttons reference these.
+    var _authMode = 'login';
+    function switchAuthTab(mode, btn) {
+      _authMode = mode;
+      document.querySelectorAll('.login-tab').forEach(t => t.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
+      document.getElementById('auth-msg').textContent = '';
+      document.getElementById('forgot-link-wrap').style.display = mode === 'login' ? '' : 'none';
+    }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
@@ -878,7 +890,6 @@ const _supabase = (SUPABASE_URL && SUPABASE_ANON_KEY)
   : null;
 
 let _authToken = null;  // current JWT, refreshed on session change
-let _authMode  = 'login';
 
 // Called once on page load — checks for an existing session.
 async function initAuth() {
@@ -931,15 +942,6 @@ async function _showApp() {
     const hasKeys = k.groq_api_key || k.gemini_api_key;
     if (!hasKeys) document.getElementById('onboarding-banner').style.display = '';
   } catch (_) {}
-}
-
-function switchAuthTab(mode, btn) {
-  _authMode = mode;
-  document.querySelectorAll('.login-tab').forEach(t => t.classList.remove('active'));
-  btn.classList.add('active');
-  document.getElementById('auth-submit-btn').textContent = mode === 'login' ? 'Sign In' : 'Create Account';
-  document.getElementById('auth-msg').textContent = '';
-  document.getElementById('forgot-link-wrap').style.display = mode === 'login' ? '' : 'none';
 }
 
 function _showResetPasswordForm() {
