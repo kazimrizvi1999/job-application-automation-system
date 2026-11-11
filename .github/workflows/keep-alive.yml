@@ -1,0 +1,24 @@
+# Pings the live app's health endpoint, which runs a DB query.
+# Keeps the free Supabase project from pausing (it pauses after ~7 days idle).
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "0 14 * * 1,4"   # Mondays and Thursdays, 14:00 UTC
+  workflow_dispatch:          # allows a manual run from the Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /api/health
+        run: |
+          # Render free services can take ~60s to cold-start, so retry.
+          for i in 1 2 3 4 5; do
+            if curl -fsS --max-time 90 https://ezapply-web.onrender.com/api/health; then
+              echo; echo "OK on attempt $i"; exit 0
+            fi
+            echo "Attempt $i failed, retrying in 30s..."
+            sleep 30
+          done
+          echo "Health check failed after 5 attempts"; exit 1

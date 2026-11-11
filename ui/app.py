@@ -110,6 +110,23 @@ def index():
     return render_template("index.html")
 
 
+# ── Health / keep-alive ───────────────────────────────────────────────────────
+
+@app.route("/api/health")
+def api_health():
+    """Public health check. Runs a trivial DB query so a scheduled ping
+    counts as Supabase activity and keeps the free project from pausing."""
+    from sqlalchemy import text
+    session = get_session()
+    try:
+        session.execute(text("SELECT 1"))
+        return jsonify({"status": "ok", "db": "ok"})
+    except Exception:
+        return jsonify({"status": "error", "db": "unreachable"}), 503
+    finally:
+        session.close()
+
+
 # ── Jobs ──────────────────────────────────────────────────────────────────────
 
 @app.route("/api/jobs")
