@@ -16,8 +16,18 @@ from database.models import Base
 
 _is_sqlite = DATABASE_URL.startswith("sqlite")
 
+
+def _with_psycopg2_driver(url: str) -> str:
+    """Pin the Postgres driver to psycopg2 (what requirements.txt installs).
+    SQLAlchemy 2.1+ maps a bare postgresql:// URL to psycopg v3 instead."""
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
+    return url
+
+
 engine = create_engine(
-    DATABASE_URL,
+    _with_psycopg2_driver(DATABASE_URL),
     connect_args={"check_same_thread": False} if _is_sqlite else {},
     pool_pre_ping=True,  # verify connections before checkout (important for Postgres)
 )
