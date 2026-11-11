@@ -12,6 +12,20 @@ import config
 logger = logging.getLogger(__name__)
 
 
+def _should_fall_back(err: str) -> bool:
+    """Errors where trying the next provider makes sense: rate limits, bad keys,
+    and retired/unknown models (providers rename models regularly)."""
+    e = err.lower()
+    return any(s in e for s in ("429", "rate_limit", "quota", "401", "invalid_api_key",
+                                "model_not_found", "does not exist", "decommissioned", "404"))
+
+
+def _groq_extra(model: str) -> dict:
+    # gpt-oss models reason before answering; reasoning tokens count against
+    # max_tokens, so keep it low or short calls come back empty.
+    return {"reasoning_effort": "low"} if "gpt-oss" in model else {}
+
+
 def _resolve_keys(user_keys: dict | None) -> dict:
     """Return effective keys: user-supplied first, .env fallback."""
     if user_keys:
@@ -46,12 +60,12 @@ def generate(prompt: str, max_tokens: int = 2000, user_keys: dict | None = None)
         except Exception as e:
             err = str(e)
             logger.warning("Provider '%s' failed: %s", provider, err[:300])
-            if "429" in err or "rate_limit" in err.lower() or "quota" in err.lower() or "401" in err or "invalid_api_key" in err.lower():
+            if _should_fall_back(err):
                 last_err = e
                 continue
-            raise  # non-rate-limit error — don't swallow it
+            raise  # other errors — don't swallow them
 
-    raise RuntimeError(f"All AI providers rate-limited. Last error: {last_err}")
+    raise RuntimeError(f"All AI providers failed. Last error: {last_err}")
 
 
 def _gemini(prompt: str, max_tokens: int, api_key: str | None = None) -> str:
@@ -61,7 +75,7 @@ def _gemini(prompt: str, max_tokens: int, api_key: str | None = None) -> str:
 
     client = genai.Client(api_key=api_key or config.GEMINI_API_KEY)
     # Try models in order — fallback if one is overloaded
-    models_to_try = [config.GEMINI_MODEL, "gemini-2.0-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"]
+    models_to_try = [config.GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-flash-latest"]
 
     for attempt, model in enumerate(models_to_try):
         try:
@@ -96,6 +110,7 @@ def _groq(prompt: str, max_tokens: int, api_key: str | None = None) -> str:
         messages=[{"role": "user", "content": prompt}],
         max_tokens=max_tokens,
         temperature=0.4,
+        **_groq_extra(config.GROQ_MODEL),
     )
     return response.choices[0].message.content.strip()
 
@@ -152,11 +167,11 @@ def generate_with_system(
         except Exception as e:
             err = str(e)
             logger.warning("Provider '%s' failed: %s", prov, err[:300])
-            if "429" in err or "rate_limit" in err.lower() or "quota" in err.lower() or "401" in err or "invalid_api_key" in err.lower():
+            if _should_fall_back(err):
                 last_err = e
                 continue
             raise
-    raise RuntimeError(f"All providers rate-limited. Last error: {last_err}")
+    raise RuntimeError(f"All AI providers failed. Last error: {last_err}")
 
 
 def generate_gemini(prompt: str, max_tokens: int = 1000, user_keys: dict | None = None) -> str:
@@ -176,6 +191,7 @@ def _groq_with_system(system_prompt: str, user_prompt: str, max_tokens: int, api
         ],
         max_tokens=max_tokens,
         temperature=0.2,
+        **_groq_extra(config.GROQ_MODEL),
     )
     return response.choices[0].message.content.strip()
 
@@ -186,7 +202,7 @@ def _gemini_with_system(system_prompt: str, user_prompt: str, max_tokens: int, a
     from google.genai import types
 
     client = genai.Client(api_key=api_key or config.GEMINI_API_KEY)
-    models_to_try = [config.GEMINI_MODEL, "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+    models_to_try = [config.GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-flash-latest"]
 
     for attempt, model in enumerate(models_to_try):
         try:

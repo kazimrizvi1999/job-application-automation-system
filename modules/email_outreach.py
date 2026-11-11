@@ -667,38 +667,45 @@ MOST RELEVANT ACHIEVEMENT (use the single best one):
 
 RULES:
 1. First line is exactly: "{greeting}"
-2. Para 1 (2 sentences): Specific hook — one concrete thing about this role or company that caught your attention. Not generic praise. Think what a real engineer would notice.
+2. Para 1 (2 sentences): Specific hook — one concrete thing from the JOB DESCRIPTION above that caught your attention. Not generic praise. Think what a real engineer would notice. Only use facts stated in the job description — never mention blog posts, news, products, funding or anything else not in it.
 3. Para 2 (2-3 sentences): The achievement above. Use real numbers. Show how it's relevant without copying JD phrases word-for-word.
 4. Para 3 (2 sentences): "I'm on F-1 OPT — available immediately, no sponsorship cost." Direct ask for a 15-min call.
 5. Close with exactly:
 {signoff}
 6. 130-170 words total. One blank line between paragraphs.
-7. Never fabricate facts.
+7. Never fabricate facts. Every number, metric, tool or result about the candidate must appear word-for-word in CANDIDATE PROFILE or MOST RELEVANT ACHIEVEMENT above — do not add latencies, percentages, or claims that are not there.
 
 BANNED (automatic fail if used):
 "excited/thrilled/drawn to" · "pioneering/innovative" · "aligns with my passion" · "I believe I can contribute" · "unique opportunity/understanding" · "look forward to hearing" · copying JD sentences verbatim · any opener that sounds like a cover letter
 
 Write like a confident person sending a direct message — short sentences, no corporate filler.
+Plain text only — no markdown, no ** or #.
 
 SUBJECT: <8-10 words, specific to this role>
 BODY:
 <email body starting with "{greeting}">"""
 
-    response = generate(prompt, max_tokens=600, user_keys=user_keys)
+    # Headroom: reasoning models (gpt-oss) spend part of the budget thinking first.
+    response = generate(prompt, max_tokens=2000, user_keys=user_keys)
 
     subject = f"{job.title} — {name}"
-    body    = response.strip()
 
-    lines = response.split("\n")
+    # Models sometimes add markdown ("**Subject:**", "**BODY:**"); strip ** before parsing.
+    lines = [l.replace("**", "") for l in response.split("\n")]
+    body    = "\n".join(lines).strip()
+
+    def _is(line: str, label: str) -> bool:
+        return line.strip().lower().startswith(label)
+
     subject_found = False
     body_start_idx = None
 
     for i, line in enumerate(lines):
-        if line.startswith("SUBJECT:") and not subject_found:
-            subject = line.replace("SUBJECT:", "").strip()
+        if _is(line, "subject:") and not subject_found:
+            subject = line.strip()[len("subject:"):].strip()
             subject_found = True
             continue
-        if line.strip() == "BODY:":
+        if line.strip().lower() == "body:":
             body_start_idx = i + 1
             break
         # No explicit BODY: marker — body starts after the SUBJECT line
@@ -709,7 +716,7 @@ BODY:
     if body_start_idx is not None:
         body_lines = [
             l for l in lines[body_start_idx:]
-            if not l.startswith("SUBJECT:")   # strip any stray SUBJECT lines
+            if not _is(l, "subject:")   # strip any stray SUBJECT lines
         ]
         body = "\n".join(body_lines).strip()
 
