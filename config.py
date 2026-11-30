@@ -54,7 +54,7 @@ CLAUDE_MODEL      = "claude-sonnet-4-6"
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 # Model names change as providers retire them; override via env without a code change.
-GEMINI_MODEL   = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest")
+GEMINI_MODEL   = os.getenv("GEMINI_MODEL", "gemini-2.0-flash-lite")
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL   = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")

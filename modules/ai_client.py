@@ -75,7 +75,7 @@ def _gemini(prompt: str, max_tokens: int, api_key: str | None = None) -> str:
 
     client = genai.Client(api_key=api_key or config.GEMINI_API_KEY)
     # Try models in order — fallback if one is overloaded
-    models_to_try = [config.GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-flash-latest"]
+    models_to_try = [config.GEMINI_MODEL, "gemini-2.0-flash", "gemini-1.5-flash"]
 
     for attempt, model in enumerate(models_to_try):
         try:
@@ -202,7 +202,7 @@ def _gemini_with_system(system_prompt: str, user_prompt: str, max_tokens: int, a
     from google.genai import types
 
     client = genai.Client(api_key=api_key or config.GEMINI_API_KEY)
-    models_to_try = [config.GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-flash-latest"]
+    models_to_try = [config.GEMINI_MODEL, "gemini-2.0-flash", "gemini-1.5-flash"]
 
     for attempt, model in enumerate(models_to_try):
         try:
