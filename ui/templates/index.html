@@ -860,7 +860,9 @@
       </div>
       <div class="email-field">
         <label>Body</label>
-        <div class="email-body-text" id="ep-body"></div>
+        <textarea class="email-body-text" id="ep-body" rows="10"
+          style="width:100%;resize:vertical;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:8px;color:var(--text);font-family:inherit;box-sizing:border-box;"
+          oninput="_emailData && (_emailData.body = this.value)"></textarea>
       </div>
       <div class="email-send-row">
         <button class="btn btn-success btn-sm" onclick="sendEmail()">
@@ -1626,7 +1628,7 @@ async function previewEmail() {
       document.getElementById('ep-found-badge').textContent = '⚠ not found — enter manually';
       document.getElementById('ep-found-badge').style.color = 'var(--yellow)';
       document.getElementById('ep-subject').textContent = '';
-      document.getElementById('ep-body').textContent    = j.error;
+      document.getElementById('ep-body').value    = j.error;
       document.getElementById('email-preview').style.display = 'block';
       appendModalLog('Email not found automatically — you can enter one manually', 'warn');
       return;
@@ -1637,7 +1639,7 @@ async function previewEmail() {
     document.getElementById('ep-found-badge').textContent = `✓ found via ${j.method}`;
     document.getElementById('ep-found-badge').style.color = 'var(--green)';
     document.getElementById('ep-subject').textContent = j.subject || '';
-    document.getElementById('ep-body').textContent    = j.body || '';
+    document.getElementById('ep-body').value    = j.body || '';
     document.getElementById('email-preview').style.display = 'block';
   } catch(e) {
     appendModalLog('Email preview failed: ' + e.message, 'error');
