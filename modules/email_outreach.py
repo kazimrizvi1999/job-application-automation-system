@@ -356,7 +356,7 @@ def _snov_find_email(domain: str) -> list[dict]:
 def _verify_email_hunter(email: str, api_key: str) -> bool:
     """Use Hunter.io's free email verifier to check deliverability."""
     if not api_key:
-        return True  # no key → can't verify, assume ok
+        return False  # no key → can't verify, block sending
     try:
         import requests as _req
         resp = _req.get(
@@ -364,8 +364,11 @@ def _verify_email_hunter(email: str, api_key: str) -> bool:
             params={"email": email, "api_key": api_key},
             timeout=10,
         )
+        if resp.status_code == 429:
+            logger.warning("Hunter verifier quota exhausted — blocking send")
+            return False  # quota exhausted → block sending
         if resp.status_code != 200:
-            return True  # verifier unavailable → don't block
+            return False  # verifier unavailable → block to avoid bounces
         data = resp.json().get("data", {})
         status = data.get("status", "")
         score  = data.get("score", 0)
@@ -379,7 +382,7 @@ def _verify_email_hunter(email: str, api_key: str) -> bool:
         # Unknown status — only send if confidence score is high enough
         return int(score) >= 70
     except Exception:
-        return True  # network error → don't block sending
+        return False  # network error → block to avoid bounces
 
 
 def _verify_email_smtp(email: str) -> bool:
