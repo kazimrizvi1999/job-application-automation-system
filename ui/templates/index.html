@@ -1312,10 +1312,11 @@ function renderJobs() {
     const sc = j.match_score;
     const scClass = sc >= 70 ? 'score-high' : sc >= 50 ? 'score-medium' : 'score-low';
     const resumeIcon = j.has_resume ? '<span title="Resume tailored" style="color:var(--green);margin-left:4px;font-size:0.75rem">📄</span>' : '';
+    const emailIcon  = j.status === 'applied' ? '<span title="Email sent" style="color:var(--accent);margin-left:4px;font-size:0.75rem">✉️</span>' : '';
     const optIcon = j.opt_compatible === false ? '<span title="OPT flag" style="color:var(--red);margin-left:4px;font-size:0.75rem">⚠</span>' : '';
     return `<tr onclick="openJob('${j.job_id}')">
       <td><strong>${esc(j.company)}</strong></td>
-      <td>${esc(j.title)}${resumeIcon}${optIcon}</td>
+      <td>${esc(j.title)}${resumeIcon}${emailIcon}${optIcon}</td>
       <td style="color:var(--muted);font-size:0.8rem">${esc(j.location||'—')}</td>
       <td class="${scClass}">${sc || '—'}</td>
       <td>
@@ -1390,6 +1391,7 @@ async function openJob(jobId) {
     ${j.source ? `<span class="source-badge">${esc(j.source)}</span>` : ''}
     ${j.date_posted ? `<span style="font-size:0.78rem;color:var(--muted)">Posted: ${j.date_posted}</span>` : ''}
     ${j.has_resume ? `<span style="font-size:0.78rem;color:var(--green)">📄 Resume tailored</span>` : ''}
+    ${j.status === 'applied' ? `<span style="font-size:0.78rem;color:var(--accent)">✉️ Email sent</span>` : ''}
   `;
 
   // OPT flag reason
