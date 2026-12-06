@@ -190,7 +190,7 @@ def _hunter_find_email(domain: str, company: str, api_key: str = "") -> list[dic
         for e in data.get("data", {}).get("emails", []):
             email = e.get("value", "")
             confidence = e.get("confidence", 0)
-            if email and confidence >= 50:
+            if email and confidence >= 70:  # 50-69 = unverified guesses
                 results.append({
                     "email": email.lower(),
                     "confidence": confidence,
@@ -224,7 +224,7 @@ def _hunter_email_finder(domain: str, api_key: str = "") -> list[dict]:
             data = resp.json().get("data", {})
             email = data.get("email", "")
             score = data.get("score", 0)
-            if email and score >= 40:
+            if email and score >= 70:  # below 70 = unreliable guess
                 return [{
                     "email": email.lower(),
                     "confidence": score,
@@ -567,23 +567,17 @@ def find_real_email(job: Job, user_keys: dict | None = None) -> tuple[str, str, 
         logger.warning("No email found for %s (%s)", job.company, domain)
         return "", "", "not_found"
 
-    best = _pick_best_email(all_candidates)
-    logger.info("Best email: %s (%s) via %s",
-                best["email"], best.get("position", "—"), best.get("source"))
+    # Sort all candidates by confidence descending, verify each in order
+    ranked = sorted(all_candidates, key=lambda c: c.get("confidence", 0), reverse=True)
+    for candidate in ranked:
+        logger.info("Verifying %s (%s) via %s",
+                    candidate["email"], candidate.get("position", "—"), candidate.get("source"))
+        if _verify_email_hunter(candidate["email"], hunter_key):
+            return candidate["email"], candidate.get("name", ""), candidate.get("source", "")
+        logger.warning("Skipping %s — failed verification", candidate["email"])
 
-    # Verify the chosen email before returning it
-    if not _verify_email_hunter(best["email"], hunter_key):
-        # Try next best candidate
-        remaining = [c for c in all_candidates if c["email"] != best["email"]]
-        if remaining:
-            best = _pick_best_email(remaining)
-            if not _verify_email_hunter(best["email"], hunter_key):
-                logger.warning("All found emails undeliverable for %s", job.company)
-                return "", "", "undeliverable"
-        else:
-            return "", "", "undeliverable"
-
-    return best["email"], best.get("name", ""), best.get("source", "")
+    logger.warning("All found emails failed verification for %s", job.company)
+    return "", "", "undeliverable"
 
 
 # ── AI email writer ───────────────────────────────────────────────────────────
