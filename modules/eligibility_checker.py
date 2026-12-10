@@ -194,15 +194,23 @@ def _score_skills(text: str) -> tuple[float, dict]:
 
 
 def _score_opt(text: str) -> tuple[float, str]:
+    import re as _re
     text_lower = text.lower()
+
+    def _matches(phrase: str) -> bool:
+        # Single-word phrases use word boundaries; multi-word phrases use substring
+        if " " in phrase:
+            return phrase in text_lower
+        return bool(_re.search(r"\b" + _re.escape(phrase) + r"\b", text_lower))
+
     # Check positive signals first — if a positive signal contains a negative substring,
     # the positive wins (e.g. "no sponsorship required for OPT" is a positive signal)
     for pos in OPT_KEYWORDS_POSITIVE:
-        if pos in text_lower:
+        if _matches(pos):
             return 30.0, f"OPT friendly signal: '{pos}'"
     # Only check negatives if no positive signal matched
     for neg in OPT_KEYWORDS_NEGATIVE:
-        if neg in text_lower:
+        if _matches(neg):
             return 0.0, f"OPT blocker: '{neg}'"
     # No mention — neutral, partial credit
     return 15.0, "No explicit OPT mention (neutral)"

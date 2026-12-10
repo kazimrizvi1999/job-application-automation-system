@@ -19,32 +19,35 @@ from database.models import Job
 logger = logging.getLogger(__name__)
 
 
-def _get_stats(session, since: datetime) -> dict:
+def _get_stats(session, since: datetime, user_id: str = "") -> dict:
+    def _base(q):
+        return q.filter(Job.user_id == user_id) if user_id else q
+
     def count(status):
-        return session.query(func.count(Job.job_id)).filter(Job.status == status).scalar() or 0
+        return _base(session.query(func.count(Job.job_id)).filter(Job.status == status)).scalar() or 0
 
-    today_found = session.query(func.count(Job.job_id)).filter(
+    today_found = _base(session.query(func.count(Job.job_id)).filter(
         Job.date_found >= since
-    ).scalar() or 0
+    )).scalar() or 0
 
-    today_qualified = session.query(func.count(Job.job_id)).filter(
+    today_qualified = _base(session.query(func.count(Job.job_id)).filter(
         Job.date_found >= since,
         Job.status.in_(["qualified", "applied", "manual_required"])
-    ).scalar() or 0
+    )).scalar() or 0
 
-    today_applied = session.query(func.count(Job.job_id)).filter(
+    today_applied = _base(session.query(func.count(Job.job_id)).filter(
         Job.date_found >= since,
         Job.status == "applied"
-    ).scalar() or 0
+    )).scalar() or 0
 
-    today_manual = session.query(func.count(Job.job_id)).filter(
+    today_manual = _base(session.query(func.count(Job.job_id)).filter(
         Job.date_found >= since,
         Job.status == "manual_required"
-    ).scalar() or 0
+    )).scalar() or 0
 
-    today_jobs = session.query(Job).filter(
+    today_jobs = _base(session.query(Job).filter(
         Job.date_found >= since
-    ).order_by(Job.match_score.desc()).all()
+    )).order_by(Job.match_score.desc()).all()
 
     return {
         "today_found": today_found,
@@ -59,10 +62,10 @@ def _get_stats(session, since: datetime) -> dict:
     }
 
 
-def generate_report() -> Path:
+def generate_report(user_id: str = "") -> Path:
     session = get_session()
     since = datetime.now(timezone.utc) - timedelta(days=1)
-    stats = _get_stats(session, since)
+    stats = _get_stats(session, since, user_id=user_id)
     session.close()
 
     date_str = datetime.now().strftime("%Y-%m-%d")
@@ -117,13 +120,14 @@ def generate_report() -> Path:
     return report_path
 
 
-def send_email_summary(report_path: Path):
+def send_email_summary(report_path: Path, recipient: str = ""):
     if not config.EMAIL_PASSWORD:
         logger.warning("Email password not configured — skipping email.")
         return
 
+    to_addr  = recipient or config.EMAIL_RECIPIENT
     date_str = datetime.now().strftime("%Y-%m-%d")
-    subject = f"Job Application Summary — {date_str}"
+    subject  = f"Job Application Summary — {date_str}"
 
     body_text = report_path.read_text(encoding="utf-8")
 
@@ -158,7 +162,7 @@ def send_email_summary(report_path: Path):
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = config.EMAIL_SENDER
-    msg["To"] = config.EMAIL_RECIPIENT
+    msg["To"] = to_addr
     msg.attach(MIMEText(body_text, "plain"))
     msg.attach(MIMEText(html_body, "html"))
 
@@ -167,7 +171,7 @@ def send_email_summary(report_path: Path):
             smtp.ehlo()
             smtp.starttls()
             smtp.login(config.EMAIL_SENDER, config.EMAIL_PASSWORD)
-            smtp.sendmail(config.EMAIL_SENDER, config.EMAIL_RECIPIENT, msg.as_string())
-        logger.info("Summary email sent to %s", config.EMAIL_RECIPIENT)
+            smtp.sendmail(config.EMAIL_SENDER, to_addr, msg.as_string())
+        logger.info("Summary email sent to %s", to_addr)
     except Exception as e:
         logger.error("Failed to send email: %s", e)

@@ -510,7 +510,7 @@ def _fetch_simplify_internships() -> list[dict]:
                     "company": company,
                     "location": location,
                     "url": apply_url,
-                    "description": f"{title} internship at {company}. Location: {location}. OPT/CPT eligible students encouraged to apply.",
+                    "description": f"{title} at {company}. Location: {location}.",
                     "date_posted": posted,
                     "source": "simplify",
                 })

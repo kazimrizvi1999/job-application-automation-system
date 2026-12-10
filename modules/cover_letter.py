@@ -25,7 +25,18 @@ from database.models import Job, ApplicationLog
 logger = logging.getLogger(__name__)
 
 
-def _load_master() -> dict:
+def _load_master(user_id: str = "") -> dict:
+    if user_id:
+        try:
+            from database.db import get_session
+            from database.models import UserSettings
+            s = get_session()
+            row = s.get(UserSettings, user_id)
+            s.close()
+            if row and row.resume_master:
+                return json.loads(row.resume_master)
+        except Exception:
+            pass
     with open(config.RESUME_MASTER_PATH, encoding="utf-8") as f:
         return json.load(f)
 
@@ -80,7 +91,7 @@ def _build_profile_blocks(master: dict) -> tuple[str, str, str]:
 
 
 def _generate_cover_letter(job: Job, user_keys: dict | None = None) -> str:
-    master   = _load_master()
+    master   = _load_master(user_id=getattr(job, "user_id", ""))
     contact  = master.get("contact", {})
     name     = contact.get("name", "Candidate")
     profile, achievements, signoff = _build_profile_blocks(master)
@@ -132,7 +143,7 @@ def _render_cover_letter_pdf(text: str, job: Job, output_path: Path):
     body_style = ParagraphStyle("Body", fontSize=10.5, fontName="Helvetica",
                                  leading=16, spaceAfter=10)
 
-    contact = _load_master().get("contact", {})
+    contact = _load_master(user_id=getattr(job, "user_id", "")).get("contact", {})
     name    = contact.get("name", "")
     phone   = contact.get("phone", "")
     email   = contact.get("email", "")
@@ -163,7 +174,7 @@ def _render_cover_letter_docx(text: str, job: Job, output_path: Path):
         section.top_margin = Inches(1)
         section.bottom_margin = Inches(1)
 
-    contact  = _load_master().get("contact", {})
+    contact  = _load_master(user_id=getattr(job, "user_id", "")).get("contact", {})
     name     = contact.get("name", "")
     phone    = contact.get("phone", "")
     email    = contact.get("email", "")

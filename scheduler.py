@@ -24,7 +24,7 @@ logger = logging.getLogger("scheduler")
 def scheduled_job():
     logger.info("Scheduled run starting at %s", datetime.now().strftime("%Y-%m-%d %H:%M"))
     try:
-        run_pipeline(auto_apply=True)
+        run_pipeline(auto_apply=False)
     except Exception as e:
         logger.error("Pipeline failed: %s", e, exc_info=True)
 

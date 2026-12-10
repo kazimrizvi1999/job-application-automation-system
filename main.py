@@ -35,7 +35,7 @@ def setup_logging():
     return logging.getLogger("main")
 
 
-def run_pipeline(auto_apply: bool = True, user_id: str = ""):
+def run_pipeline(auto_apply: bool = False, user_id: str = ""):
     logger = setup_logging()
     logger.info("=" * 60)
     logger.info("JOB APPLICATION PIPELINE STARTING")
@@ -67,6 +67,21 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
                     pass
             if _row.visa_status:
                 visa_status = _row.visa_status
+    # Resolve report recipient: user's email from Supabase Auth, else env fallback
+    _user_email = ""
+    if user_id:
+        try:
+            import requests as _req
+            _r = _req.get(
+                f"{config.SUPABASE_URL}/auth/v1/admin/users/{user_id}",
+                headers={"apikey": config.SUPABASE_SERVICE_KEY,
+                         "Authorization": f"Bearer {config.SUPABASE_SERVICE_KEY}"},
+                timeout=5,
+            )
+            if _r.ok:
+                _user_email = _r.json().get("email", "")
+        except Exception:
+            pass
     logger.info("Search keywords: %s", user_keywords or "(none set)")
     logger.info("Visa status: %s", visa_status)
 
@@ -77,8 +92,8 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
 
     if not new_job_ids:
         logger.info("No new jobs. Generating report anyway.")
-        report = generate_report()
-        send_email_summary(report)
+        report = generate_report(user_id=user_id)
+        send_email_summary(report, recipient=_user_email)
         return
 
     # 3. Score and filter
@@ -88,8 +103,8 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
 
     if not qualified_ids:
         logger.info("No qualifying jobs today. Generating report.")
-        report = generate_report()
-        send_email_summary(report)
+        report = generate_report(user_id=user_id)
+        send_email_summary(report, recipient=_user_email)
         return
 
     # Re-fetch qualified Job objects in a fresh session for tailoring
@@ -132,9 +147,9 @@ def run_pipeline(auto_apply: bool = True, user_id: str = ""):
 
     # 6. Report
     logger.info("\n[STEP 5] Generating daily report...")
-    report = generate_report()
+    report = generate_report(user_id=user_id)
     logger.info("Report: %s", report)
-    send_email_summary(report)
+    send_email_summary(report, recipient=_user_email)
 
     logger.info("\nPIPELINE COMPLETE.")
 
