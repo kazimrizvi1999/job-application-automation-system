@@ -622,6 +622,8 @@ def _write_cold_email(job: Job, contact_name: str, user_keys: dict | None = None
     except Exception:
         pass
     if not master:
+        if job.user_id:
+            raise ValueError("No resume on file. Please upload your resume in Settings before sending cold emails.")
         try:
             master = json.loads(Path(config.RESUME_MASTER_PATH).read_text(encoding="utf-8"))
         except Exception:

@@ -27,16 +27,15 @@ logger = logging.getLogger(__name__)
 
 def _load_master(user_id: str = "") -> dict:
     if user_id:
-        try:
-            from database.db import get_session
-            from database.models import UserSettings
-            s = get_session()
-            row = s.get(UserSettings, user_id)
-            s.close()
-            if row and row.resume_master:
-                return json.loads(row.resume_master)
-        except Exception:
-            pass
+        from database.db import get_session
+        from database.models import UserSettings
+        s = get_session()
+        row = s.get(UserSettings, user_id)
+        s.close()
+        if row and row.resume_master:
+            return json.loads(row.resume_master)
+        raise ValueError("No resume on file. Please upload your resume in Settings before generating a cover letter.")
+    # CLI / admin path only
     with open(config.RESUME_MASTER_PATH, encoding="utf-8") as f:
         return json.load(f)
 
