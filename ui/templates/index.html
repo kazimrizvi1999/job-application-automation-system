@@ -576,6 +576,7 @@
         <select id="jobs-status" onchange="filterJobs()">
           <option value="all" selected>All Statuses</option>
           <option value="qualified">Qualified</option>
+          <option value="approved">Approved</option>
           <option value="applied">Applied</option>
           <option value="pending">Pending</option>
           <option value="manual_required">Manual Required</option>
@@ -1117,13 +1118,19 @@ function switchTab(id, btn) {
 // ── Swipe to apply ────────────────────────────────────────────────────────────
 let _swipeQueue = [];
 let _swipeBusy  = false;
+let _swipeCounts = { remaining: 0, queued: 0 };
+
+function renderSwipeCounts() {
+  document.getElementById('swipe-counts').textContent =
+    `${_swipeCounts.remaining} waiting · ${_swipeCounts.queued} approved and queued`;
+}
 
 async function loadSwipe() {
   const res = await authFetch('/api/swipe/next');
   const data = await res.json();
   _swipeQueue = data.jobs || [];
-  document.getElementById('swipe-counts').textContent =
-    `${data.remaining} waiting · ${data.queued} approved and queued`;
+  _swipeCounts = { remaining: data.remaining, queued: data.queued };
+  renderSwipeCounts();
   document.getElementById('swipe-msg').textContent = '';
   renderSwipeCard();
 }
@@ -1198,7 +1205,14 @@ async function swipeDecide(direction) {
     msg.textContent = direction === 'left' ? 'Skipped' :
       (data.queued ? 'Approved — applying in the background' : 'Approved — waiting for the apply worker');
     _swipeQueue.shift();
-    if (_swipeQueue.length === 0) { await loadSwipe(); } else { renderSwipeCard(); }
+    _swipeCounts.remaining = Math.max(0, _swipeCounts.remaining - 1);
+    if (direction === 'right') _swipeCounts.queued += 1;
+    renderSwipeCounts();
+    if (_swipeQueue.length === 0) {
+      const keep = msg.textContent;
+      await loadSwipe();
+      msg.textContent = keep;
+    } else { renderSwipeCard(); }
   } finally {
     _swipeBusy = false;
   }
