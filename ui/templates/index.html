@@ -680,6 +680,17 @@
           <select id="pa-veteran_status" class="keys-input"><option value="">Decline to self-identify</option><option>I am not a protected veteran</option><option>I identify as one or more of the classifications of a protected veteran</option></select></div>
         <div><label class="keys-label">Disability status (optional on forms)</label>
           <select id="pa-disability_status" class="keys-input"><option value="">Decline to self-identify</option><option>No, I do not have a disability</option><option>Yes, I have a disability</option></select></div>
+        <div><label class="keys-label">Home address (one line; sent only when a form asks)</label><input id="pa-home_address" class="keys-input" placeholder="123 Main St, Apt 4, Cleveland, OH"/></div>
+        <div><label class="keys-label">ZIP / postal code</label><input id="pa-zip" class="keys-input" placeholder="44115"/></div>
+        <div><label class="keys-label">GPA (as you want it written)</label><input id="pa-gpa" class="keys-input" placeholder="3.8"/></div>
+        <div><label class="keys-label">Expected graduation (blank = from résumé)</label><input id="pa-expected_graduation" class="keys-input" placeholder="May 2026"/></div>
+        <div><label class="keys-label">Pronouns</label><input id="pa-pronouns" class="keys-input" placeholder="he/him"/></div>
+        <div><label class="keys-label">Are you a U.S. citizen?</label>
+          <select id="pa-us_citizen" class="keys-input"><option value="">— ask me —</option><option>Yes</option><option>No</option></select></div>
+        <div><label class="keys-label">Citizenship status (for "citizenship status" questions)</label><input id="pa-citizenship_status" class="keys-input" placeholder="e.g. Citizen of India, F-1 visa"/></div>
+        <div><label class="keys-label">Previously worked/interviewed at the company? (answers every such question)</label>
+          <select id="pa-prior_employer" class="keys-input"><option value="">— ask me —</option><option>No</option><option>Yes</option></select></div>
+        <div><label class="keys-label">Internship end date (if asked)</label><input id="pa-internship_end" class="keys-input" placeholder="August 2026"/></div>
         <div><label class="keys-label">School</label><input id="pa-school" class="keys-input" placeholder="Cleveland State University"/></div>
         <div><label class="keys-label">Degree</label><input id="pa-degree" class="keys-input" placeholder="Master of Science"/></div>
         <div><label class="keys-label">Discipline / major</label><input id="pa-discipline" class="keys-input" placeholder="Computer Science"/></div>
@@ -2091,7 +2102,7 @@ async function viewApplyShot(jobId) {
   else alert(d.error || 'Screenshot not available');
 }
 
-const _PA_FIELDS = ['full_name','phone','city','state','linkedin','github','work_authorization','require_sponsorship','is_student','willing_to_relocate','willing_onsite','gender','ethnicity','veteran_status','disability_status','school','degree','discipline','edu_start','edu_end','expected_salary','start_availability'];
+const _PA_FIELDS = ['full_name','phone','city','state','linkedin','github','work_authorization','require_sponsorship','is_student','willing_to_relocate','willing_onsite','home_address','zip','gpa','expected_graduation','pronouns','us_citizen','citizenship_status','prior_employer','internship_end','gender','ethnicity','veteran_status','disability_status','school','degree','discipline','edu_start','edu_end','expected_salary','start_availability'];
 async function loadProfileAnswers() {
   try {
     const d = await (await authFetch('/api/profile-answers')).json();
