@@ -225,7 +225,8 @@ def swipe_next():
     # Everything except LinkedIn (those stay in the Jobs table for manual apply).
     # Greenhouse/Lever cards auto-apply; other sites are saved to the manual list.
     base = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified",
-                                     ~Job.url.ilike("%linkedin.com%"))
+                                     ~Job.url.ilike("%linkedin.com%"),
+                                     Job.url.ilike("http%"))   # hides legacy rows with a bad URL
     jobs = base.order_by(Job.match_score.desc(), Job.date_found.desc()).limit(10).all()
     remaining = base.count()
     queued = session.query(Job).filter(
