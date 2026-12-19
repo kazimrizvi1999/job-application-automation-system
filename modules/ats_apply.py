@@ -8,6 +8,7 @@ Reports "applied" only after a confirmation page is seen.
 """
 
 import logging
+import os
 import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
@@ -20,10 +21,56 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-_CAPTCHA_SELECTOR = (
-    'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], .h-captcha, .g-recaptcha, '
-    '[data-sitekey]'
-)
+# Counts CAPTCHAs a person would have to solve (checkbox widget or challenge popup).
+# The small invisible-reCAPTCHA badge that sits in the page corner does not count.
+_VISIBLE_CAPTCHA_JS = """
+() => {
+  let n = 0;
+  document.querySelectorAll('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[title*="captcha" i]').forEach(f => {
+    if (f.closest('.grecaptcha-badge')) return;
+    const cs = getComputedStyle(f), r = f.getBoundingClientRect();
+    if (cs.visibility === 'hidden' || cs.display === 'none') return;
+    if (r.width >= 150 && r.height >= 40) n++;
+  });
+  document.querySelectorAll('.g-recaptcha, .h-captcha, [data-sitekey]').forEach(e => {
+    if ((e.getAttribute('data-size') || '').toLowerCase() === 'invisible') return;
+    if (e.closest('.grecaptcha-badge')) return;
+    const r = e.getBoundingClientRect();
+    if (r.width >= 150 && r.height >= 40) n++;
+  });
+  return n;
+}
+"""
+
+_PICK_RESUME_JS = """
+() => {
+  const inputs = Array.from(document.querySelectorAll('input[type=file]'));
+  const text = el => {
+    let t = (el.getAttribute('aria-label') || '') + ' ' + (el.id || '') + ' ' + (el.name || '');
+    const l = el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+    if (l) t += ' ' + l.innerText;
+    const box = el.closest('.field, .application-question, fieldset, [class*="upload"], [class*="resume"], section, div');
+    if (box) t += ' ' + box.innerText.slice(0, 120);
+    return t.toLowerCase();
+  };
+  const scored = inputs.map((el, i) => {
+    const t = text(el);
+    let score = 0;
+    if (/resume|\bcv\b|curriculum/.test(t)) score += 2;
+    if (/cover|autofill|auto-fill|linkedin/.test(t)) score -= 3;
+    return { i, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored.length && scored[0].score > 0 ? scored[0].i : (inputs.length === 1 ? 0 : -1);
+}
+"""
+
+_COMBO_FILLED_JS = """
+el => {
+  const box = el.closest('[class*="select__control"]') || el.closest('div[class*="select"]') || el.parentElement;
+  return !!(box && box.querySelector('[class*="single-value"], [class*="singleValue"]'));
+}
+"""
 
 _FIELD_INFO_JS = """
 el => {
@@ -35,8 +82,8 @@ el => {
   if (!t) t = el.getAttribute('aria-label') || '';
   if (!t) { const l = el.closest('label'); if (l) t = l.innerText; }
   if (!t) {
-    const f = el.closest('.field, .application-question, .application-field, fieldset, div');
-    if (f) { const l = f.querySelector('label, legend'); if (l) t = l.innerText; }
+    const f = el.closest('.application-question, fieldset, .field') || el.closest('div');
+    if (f) { const l = f.querySelector('label, legend, .application-label'); if (l) t = l.innerText; }
   }
   t = (t || '').trim();
   const required = el.required || el.getAttribute('aria-required') === 'true' || /\\*|required/i.test(t);
@@ -64,6 +111,7 @@ _RULES = [
     (r"veteran",                                 "veteran"),
     (r"disabilit",                               "disability"),
     (r"\bcity\b|location",                       "location"),
+    (r"^country|country of residence|country code", "country"),
 ]
 
 
@@ -100,6 +148,7 @@ def build_profile(resume_master: dict, answers: dict) -> dict:
         "website":             contact.get("website") or contact.get("portfolio", ""),
         "current_company":     "",
         "location":            ", ".join(x for x in (addr.get("city"), addr.get("state")) if x),
+        "country":             answers.get("country") or "United States",
         "salary":              str(answers.get("expected_salary", "")),
         "start_date":          answers.get("start_availability", ""),
         "require_sponsorship": answers.get("require_sponsorship", ""),
@@ -135,13 +184,66 @@ def _select_option(select_el, wanted: str) -> bool:
     return False
 
 
+_DECLINE_RE = re.compile(r"decline|prefer not|do not wish|don't wish|choose not", re.I)
+
+
+def _fill_combobox(page, el, wanted: str) -> bool:
+    """Operate a React-select style dropdown: open, type to filter, click the best option."""
+    is_decline = wanted.lower().startswith(("prefer", "i don't wish", "decline"))
+    typed = "Decline" if is_decline else wanted.split(",")[0].strip()
+    try:
+        el.click()
+        el.press_sequentially(typed, delay=40)
+        options = page.locator('[role="option"]:visible:not(.iti__country)')
+        options.first.wait_for(state="visible", timeout=5000)
+        page.wait_for_timeout(300)
+        texts = [t.strip() for t in options.all_inner_texts()]
+        pick = None
+        for i, t in enumerate(texts):
+            tl, wl = t.lower(), wanted.lower()
+            if (is_decline and _DECLINE_RE.search(t)) or tl == wl or tl.startswith(typed.lower()):
+                pick = i
+                break
+        if pick is None:
+            for i, t in enumerate(texts):
+                if typed.lower() in t.lower():
+                    pick = i
+                    break
+        if pick is None:
+            raise ValueError("no matching option")
+        options.nth(pick).click()
+        page.wait_for_timeout(250)
+        return bool(el.evaluate(_COMBO_FILLED_JS))
+    except Exception:
+        try:
+            el.press("Escape")
+        except Exception:
+            pass
+        return False
+
+
 def _fill_form(page, profile: dict) -> list[str]:
     """Fill every visible empty field we can answer. Returns labels of required fields we could not."""
     unresolved: list[str] = []
     controls = page.locator(
         "form input:not([type=hidden]):not([type=file]):not([type=submit])"
-        ":not([type=checkbox]):not([type=radio]), form textarea, form select"
+        ":not([type=checkbox]):not([type=radio]):not([role=combobox]):not([aria-hidden=true]), "
+        "form textarea:not([aria-hidden=true]), form select:not([aria-hidden=true])"
     ).all()
+    combos = page.locator("form input[role=combobox]:not(.iti__search-input)").all()
+    for el in combos:
+        try:
+            if not el.is_visible() or el.evaluate(_COMBO_FILLED_JS):
+                continue
+            info = el.evaluate(_FIELD_INFO_JS)
+            label, required = info["label"], info["required"]
+            answer = _answer_for(label, profile) if label else None
+            if answer and _fill_combobox(page, el, answer):
+                continue
+            if required:
+                unresolved.append(label or "(unlabeled required dropdown)")
+        except Exception as exc:
+            logger.debug("Combobox skipped: %s", exc)
     for el in controls:
         try:
             if not el.is_visible():
@@ -215,14 +317,25 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_selector("form", timeout=20000)
+            page.wait_for_timeout(1500)   # let the form hydrate before touching it
 
-            resume_input = page.locator('input[type=file]').first
-            resume_input.set_input_files(resume_path)
+            idx = page.evaluate(_PICK_RESUME_JS)
+            resume_ok = False
+            if idx >= 0:
+                page.locator("input[type=file]").nth(idx).set_input_files(resume_path)
+                name = os.path.basename(resume_path)
+                for _ in range(15):          # uploads finish asynchronously; filename shows when done
+                    page.wait_for_timeout(1000)
+                    if page.get_by_text(name, exact=False).count() > 0:
+                        resume_ok = True
+                        break
 
             unresolved = _fill_form(page, profile) + _unanswered_radio_groups(page)
+            if not resume_ok:
+                unresolved.insert(0, "Résumé upload did not register")
             shot = page.screenshot(full_page=True)
 
-            if page.locator(_CAPTCHA_SELECTOR).count():
+            if page.evaluate(_VISIBLE_CAPTCHA_JS):
                 return ApplyResult("needs_attention", "A CAPTCHA is on this form — finish it by hand.", shot)
             if unresolved:
                 return ApplyResult("needs_attention",
@@ -235,6 +348,8 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
             shot = page.screenshot(full_page=True)
             if _confirmed(page, ats):
                 return ApplyResult("applied", "Confirmation page seen.", shot)
+            if page.evaluate(_VISIBLE_CAPTCHA_JS):
+                return ApplyResult("needs_attention", "A CAPTCHA challenge appeared on submit — finish it by hand.", shot)
             return ApplyResult("needs_attention",
                                "Submitted but no confirmation page detected — check the screenshot.", shot)
         except PWTimeout:
