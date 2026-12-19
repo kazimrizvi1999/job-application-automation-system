@@ -94,6 +94,8 @@ el => {
 # (label regex, profile key) — first match wins
 _RULES = [
     (r"current student|currently enrolled|enrolled in",               "is_student"),
+    # "authorized to work ... WITHOUT sponsorship" is the inverse of "I need sponsorship".
+    (r"without (the )?(need for )?(visa |employer )?sponsorship|not require (visa )?sponsorship|no sponsorship", "authorized_no_sponsorship"),
     (r"start date.*month|start month",           "start_month"),
     (r"start date.*year|start year",             "start_year"),
     (r"end date.*month|end month",               "end_month"),
@@ -208,6 +210,8 @@ def build_profile(resume_master: dict, answers: dict) -> dict:
         "end_month":   e_month, "end_year":   e_year,
         "is_student":          answers.get("is_student", ""),
         "hear_about":          "Other",
+        "authorized_no_sponsorship": {"yes": "No", "no": "Yes"}.get(
+            str(answers.get("require_sponsorship", "")).strip().lower(), ""),
         "share_link":          github or website or linkedin,
         "first_name":          parts[0] if parts else "",
         "last_name":           " ".join(parts[1:]) if len(parts) > 1 else "",
