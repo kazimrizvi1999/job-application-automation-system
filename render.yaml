@@ -83,6 +83,10 @@ services:
           property: connectionString
       - key: ENCRYPTION_KEY
         sync: false
+      - key: APPLY_MAIL_ADDRESS
+        sync: false   # dedicated application mailbox (optional; enables emailed security codes)
+      - key: APPLY_MAIL_APP_PASSWORD
+        sync: false
       - key: APPLY_DRY_RUN
         value: "true"    # flip to "false" only after dry runs look right
       - key: APPLY_DAILY_CAP

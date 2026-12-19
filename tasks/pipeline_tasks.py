@@ -191,6 +191,9 @@ def apply_job_task(self, job_id: str, user_id: str) -> None:
         status, notes, shot_ref, resume_name = "manual_required", "", "", ""
         try:
             profile = build_profile(resume_master, answers)
+            from modules import mail_codes
+            if mail_codes.configured():
+                profile["email"] = mail_codes.application_address()   # codes arrive in the dedicated mailbox
             resume_path = _resume_file(job, profile.get("full_name", ""))
             resume_name = os.path.basename(resume_path)
             _publish(user_id, "log", f"Applying: {job.title} @ {job.company}")

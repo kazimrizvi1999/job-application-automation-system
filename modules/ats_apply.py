@@ -19,6 +19,13 @@ except ImportError:
     sync_playwright = None
     PWTimeout = Exception
 
+from datetime import datetime, timedelta, timezone
+
+try:
+    from modules import mail_codes
+except Exception:  # pragma: no cover
+    import mail_codes  # type: ignore
+
 logger = logging.getLogger(__name__)
 
 # Counts CAPTCHAs a person would have to solve (checkbox widget or challenge popup).
@@ -425,6 +432,28 @@ def _confirmed(page, ats: str) -> bool:
         s in body for s in ("application submitted", "thanks for applying"))
 
 
+def _enter_security_code(page, code: str) -> bool:
+    """Type an emailed Greenhouse security code into the form and resubmit."""
+    field = page.locator(
+        'input[aria-label*="security code" i], input[placeholder*="security code" i], '
+        'input[name*="security" i], input[id*="security" i]').first
+    try:
+        if field.count() and field.is_visible():
+            field.fill(code)
+        else:                                   # segmented one-character boxes
+            boxes = page.locator("input[maxlength='1']:visible")
+            if boxes.count() < 4:
+                return False
+            boxes.first.click()
+            page.keyboard.type(code, delay=60)
+        page.wait_for_timeout(500)
+        page.locator('button[type=submit], input[type=submit], #btn-submit').first.click()
+        return True
+    except Exception:
+        logger.warning("Could not enter the security code")
+        return False
+
+
 def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True) -> ApplyResult:
     if sync_playwright is None:
         return ApplyResult("needs_attention", "Playwright is not installed on this worker.")
@@ -470,6 +499,8 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
             # The click only starts the submission: wait for the confirmation page (it can
             # take several seconds) rather than screenshotting the still-disabled form.
             confirmed = False
+            clicked_at = datetime.now(timezone.utc)
+            code_tried = False
             for _ in range(30):
                 page.wait_for_timeout(1000)
                 try:
@@ -477,6 +508,14 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
                         confirmed = True
                         break
                     if page.evaluate(_VISIBLE_CAPTCHA_JS):
+                        break
+                    if not code_tried and ats == "greenhouse" and mail_codes.configured() and \
+                            "security code" in page.inner_text("body").lower():
+                        code_tried = True
+                        code = mail_codes.fetch_security_code(clicked_at - timedelta(seconds=30))
+                        if code and _enter_security_code(page, code):
+                            clicked_at = datetime.now(timezone.utc)
+                            continue
                         break
                 except Exception:
                     continue   # page is navigating; look again
@@ -490,9 +529,11 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
             except Exception:
                 body = ""
             if "security code" in body or "verification code" in body:
+                why = ("the application mailbox did not receive the code in time"
+                       if mail_codes.configured() else "no application mailbox is configured")
                 return ApplyResult("needs_attention",
-                                   "NOT submitted: Greenhouse emailed you a security code and needs it typed into "
-                                   "the form. Apply by hand on the posting (a new code will be emailed).", shot)
+                                   f"NOT submitted: Greenhouse emailed a security code and {why}. "
+                                   "Apply by hand on the posting (a new code will be emailed).", shot)
             return ApplyResult("needs_attention",
                                "Clicked Submit but no confirmation page appeared within 30s. It may or may not "
                                "have gone through — check your email for a confirmation from the employer "
