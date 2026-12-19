@@ -815,7 +815,7 @@ def upload_resume():
 
 _PROFILE_FIELDS = (
     "full_name", "phone", "city", "state", "country", "linkedin", "github", "website",
-    "work_authorization", "require_sponsorship", "willing_to_relocate", "willing_onsite", "is_student",
+    "work_authorization", "require_sponsorship", "willing_to_relocate", "willing_onsite", "ethnicity", "is_student",
     "school", "degree", "discipline", "edu_start", "edu_end",
     "expected_salary", "start_availability", "gender", "veteran_status", "disability_status",
 )

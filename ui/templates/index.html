@@ -671,6 +671,15 @@
           <select id="pa-willing_to_relocate" class="keys-input"><option value="">— ask me —</option><option>Yes</option><option>No</option></select></div>
         <div><label class="keys-label">Willing to work on-site / in office (incl. 5 days a week)?</label>
           <select id="pa-willing_onsite" class="keys-input"><option value="">— ask me —</option><option>Yes</option><option>No</option></select></div>
+        <div><label class="keys-label">Gender (optional on forms)</label>
+          <select id="pa-gender" class="keys-input"><option value="">Decline to self-identify</option><option>Male</option><option>Female</option><option>Non-binary</option></select></div>
+        <div><label class="keys-label">Race / ethnicity (optional on forms)</label>
+          <input id="pa-ethnicity" class="keys-input" list="pa-eth-list" placeholder="blank = decline; e.g. Asian"/>
+          <datalist id="pa-eth-list"><option>Asian</option><option>Black or African American</option><option>Hispanic or Latino</option><option>White</option><option>Two or more races</option><option>American Indian or Alaska Native</option><option>Native Hawaiian or Pacific Islander</option></datalist></div>
+        <div><label class="keys-label">Veteran status (optional on forms)</label>
+          <select id="pa-veteran_status" class="keys-input"><option value="">Decline to self-identify</option><option>I am not a protected veteran</option><option>I identify as one or more of the classifications of a protected veteran</option></select></div>
+        <div><label class="keys-label">Disability status (optional on forms)</label>
+          <select id="pa-disability_status" class="keys-input"><option value="">Decline to self-identify</option><option>No, I do not have a disability</option><option>Yes, I have a disability</option></select></div>
         <div><label class="keys-label">School</label><input id="pa-school" class="keys-input" placeholder="Cleveland State University"/></div>
         <div><label class="keys-label">Degree</label><input id="pa-degree" class="keys-input" placeholder="Master of Science"/></div>
         <div><label class="keys-label">Discipline / major</label><input id="pa-discipline" class="keys-input" placeholder="Computer Science"/></div>
@@ -2082,7 +2091,7 @@ async function viewApplyShot(jobId) {
   else alert(d.error || 'Screenshot not available');
 }
 
-const _PA_FIELDS = ['full_name','phone','city','state','linkedin','github','work_authorization','require_sponsorship','is_student','willing_to_relocate','willing_onsite','school','degree','discipline','edu_start','edu_end','expected_salary','start_availability'];
+const _PA_FIELDS = ['full_name','phone','city','state','linkedin','github','work_authorization','require_sponsorship','is_student','willing_to_relocate','willing_onsite','gender','ethnicity','veteran_status','disability_status','school','degree','discipline','edu_start','edu_end','expected_salary','start_availability'];
 async function loadProfileAnswers() {
   try {
     const d = await (await authFetch('/api/profile-answers')).json();

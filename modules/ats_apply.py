@@ -121,6 +121,7 @@ _RULES = [
     (r"sponsor",                                 "require_sponsorship"),
     (r"authori[sz]ed|legally|work authori[sz]ation", "work_authorization"),
     (r"relocat",                                 "relocate"),
+    (r"racial|race\b|ethnic",                    "ethnicity"),
     (r"gender",                                  "gender"),
     (r"veteran",                                 "veteran"),
     (r"disabilit",                               "disability"),
@@ -232,6 +233,7 @@ def build_profile(resume_master: dict, answers: dict) -> dict:
         "relocate":            answers.get("willing_to_relocate", ""),
         "onsite":              answers.get("willing_onsite", ""),
         "gender":              answers.get("gender") or "Decline to self-identify",
+        "ethnicity":           answers.get("ethnicity") or "Decline to self-identify",
         "veteran":             answers.get("veteran_status") or "Decline to self-identify",
         "disability":          answers.get("disability_status") or "Decline to self-identify",
     }
