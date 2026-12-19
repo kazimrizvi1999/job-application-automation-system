@@ -88,7 +88,7 @@ services:
       - key: APPLY_MAIL_APP_PASSWORD
         sync: false
       - key: APPLY_DRY_RUN
-        value: "true"    # flip to "false" only after dry runs look right
+        value: "false"   # real submits on; set "true" for fill-only (prefill) mode
       - key: APPLY_DAILY_CAP
         value: "25"
 
