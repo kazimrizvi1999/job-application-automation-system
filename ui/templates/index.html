@@ -1187,8 +1187,47 @@ function attachSwipeDrag(card) {
 
 async function swipeTailor(jobId) {
   const msg = document.getElementById('swipe-msg');
-  const res = await authFetch(`/api/job/${jobId}/tailor`, { method: 'POST' });
-  msg.textContent = res.ok ? 'Tailoring started — reload this tab in a minute.' : 'Could not start tailoring.';
+  const btn = document.querySelector('#swipe-card button');
+  const say = (t, bad) => { msg.style.color = bad ? '#b91c1c' : 'var(--muted)'; msg.textContent = t; };
+  if (btn) { btn.disabled = true; btn.textContent = 'Tailoring…'; }
+  let res;
+  try { res = await authFetch(`/api/job/${jobId}/tailor`, { method: 'POST' }); }
+  catch (e) { say('Network error: ' + e.message, true); if (btn) { btn.disabled = false; btn.textContent = 'Tailor now'; } return; }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    say(err.error || `Could not start tailoring (error ${res.status}).`, true);
+    if (btn) { btn.disabled = false; btn.textContent = 'Tailor now'; }
+    return;
+  }
+  say('Tailoring started — this takes about a minute…');
+  // Live progress/errors from the worker, plus polling so the card updates when done.
+  let finished = false;
+  const sse = _openSSE('/api/pipeline/logs');
+  sse.onmessage = e => {
+    let d; try { d = JSON.parse(e.data); } catch { return; }
+    if (d.type === 'ping' || d.type === 'connected') return;
+    if (d.type === 'error') { finished = true; say(d.msg || 'Tailoring failed.', true); sse.close();
+      if (btn) { btn.disabled = false; btn.textContent = 'Tailor now'; } }
+    else if (d.msg) say(d.msg);
+  };
+  const started = Date.now();
+  while (!finished && Date.now() - started < 240000) {
+    await new Promise(r => setTimeout(r, 5000));
+    if (finished) break;
+    try {
+      const data = await (await authFetch('/api/swipe/next')).json();
+      const j = (data.jobs || []).find(x => x.job_id === jobId);
+      if (j && j.has_resume_pdf) {
+        finished = true; sse.close();
+        const i = _swipeQueue.findIndex(x => x.job_id === jobId);
+        if (i >= 0) _swipeQueue[i] = j;
+        say('Résumé ready — you can approve this job now.');
+        renderSwipeCard();
+      }
+    } catch (e) { /* keep polling */ }
+  }
+  if (!finished) { sse.close(); say('Still no résumé after 4 minutes — check the worker logs on Render.', true);
+    if (btn) { btn.disabled = false; btn.textContent = 'Tailor now'; } }
 }
 
 async function swipeDecide(direction) {
