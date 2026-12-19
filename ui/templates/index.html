@@ -1146,8 +1146,10 @@ function renderSwipeCard() {
     return;
   }
   skip.disabled = false;
-  const noResume = !j.has_resume_pdf;
+  const auto = j.auto_apply !== false;
+  const noResume = auto && !j.has_resume_pdf;
   approve.disabled = noResume;
+  approve.textContent = auto ? '✓ Apply' : '✓ Save to manual list';
   stage.innerHTML = `
     <div class="card" id="swipe-card" style="padding:24px;touch-action:pan-y;user-select:none;cursor:grab">
       <div style="font-size:1.15rem;font-weight:700;margin-bottom:4px">${esc(j.title)}</div>
@@ -1156,6 +1158,7 @@ function renderSwipeCard() {
         <span>Match <b>${j.match_score}</b>/100</span>
         ${j.date_posted ? `<span>Posted ${esc(j.date_posted)}</span>` : ''}
         ${j.source ? `<span>${esc(j.source)}</span>` : ''}
+        <span style="padding:1px 8px;border-radius:99px;font-weight:600;${auto ? 'background:#dcfce7;color:#166534' : 'background:#fef3c7;color:#92400e'}">${auto ? 'Auto-apply' : 'Manual apply'}</span>
       </div>
       ${/^https?:\/\//i.test(j.url) ? `<a href="${esc(j.url)}" target="_blank" rel="noopener" style="font-size:0.85rem;color:var(--accent)">View posting ↗</a>` : ''}
       ${noResume ? `<div style="margin-top:14px;font-size:0.85rem;color:#b45309">No tailored résumé yet.
@@ -1203,10 +1206,11 @@ async function swipeDecide(direction) {
     if (!res.ok) { msg.style.color = '#b91c1c'; msg.textContent = data.error || 'Failed'; return; }
     msg.style.color = 'var(--muted)';
     msg.textContent = direction === 'left' ? 'Skipped' :
+      data.manual ? 'Saved to your manual list (Jobs tab → Manual required)' :
       (data.queued ? 'Approved — applying in the background' : 'Approved — waiting for the apply worker');
     _swipeQueue.shift();
     _swipeCounts.remaining = Math.max(0, _swipeCounts.remaining - 1);
-    if (direction === 'right') _swipeCounts.queued += 1;
+    if (direction === 'right' && !data.manual) _swipeCounts.queued += 1;
     renderSwipeCounts();
     if (_swipeQueue.length === 0) {
       const keep = msg.textContent;

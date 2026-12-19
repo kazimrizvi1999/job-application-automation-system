@@ -212,20 +212,30 @@ def api_update_status(job_id):
 # A job only becomes "approved" through an explicit swipe-right by its owner.
 # The apply worker refuses to touch any job that is not "approved".
 
+def _can_auto_apply(url: str) -> bool:
+    from modules.ats_apply import detect_ats
+    return detect_ats(url or "") is not None
+
+
 @app.route("/api/swipe/next")
 @require_auth
 def swipe_next():
     session = get_session()
     uid     = current_user_id()
-    # Only jobs the apply worker can actually fill (direct Greenhouse/Lever links),
-    # so every right-swipe leads to a real application rather than a manual to-do.
-    fillable = or_(Job.url.ilike("%greenhouse.io%"), Job.url.ilike("%lever.co%"))
-    base = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified", fillable)
+    # Everything except LinkedIn (those stay in the Jobs table for manual apply).
+    # Greenhouse/Lever cards auto-apply; other sites are saved to the manual list.
+    base = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified",
+                                     ~Job.url.ilike("%linkedin.com%"))
     jobs = base.order_by(Job.match_score.desc(), Job.date_found.desc()).limit(10).all()
     remaining = base.count()
     queued = session.query(Job).filter(
         Job.user_id == uid, Job.status.in_(["approved", "applying"])).count()
-    result = {"jobs": [_job_to_dict(j) for j in jobs], "remaining": remaining, "queued": queued}
+    cards = []
+    for j in jobs:
+        d = _job_to_dict(j)
+        d["auto_apply"] = _can_auto_apply(j.url)
+        cards.append(d)
+    result = {"jobs": cards, "remaining": remaining, "queued": queued}
     session.close()
     return jsonify(result)
 
@@ -255,6 +265,16 @@ def swipe_job(job_id):
         session.commit()
         session.close()
         return jsonify({"ok": True, "queued": False})
+
+    if not _can_auto_apply(job.url):
+        # Site the bot can't fill: save it to the manual list, never queue the worker.
+        job.status = "manual_required"
+        job.skip_reason = "Apply manually — this site isn't supported for auto-apply"
+        session.add(ApplicationLog(job_id=job_id, user_id=uid, event="manual_required",
+                                   detail="Swiped right on an unsupported site"))
+        session.commit()
+        session.close()
+        return jsonify({"ok": True, "queued": False, "manual": True})
 
     if not job.tailored_resume_pdf:
         session.close()
