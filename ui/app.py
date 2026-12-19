@@ -8,7 +8,7 @@ Background work is dispatched to Celery workers via Redis.
 SSE log streaming reads from Redis pub/sub channel "logs:{user_id}".
 """
 
-from sqlalchemy import or_
+from sqlalchemy import case, or_
 import json
 import os
 import subprocess
@@ -227,8 +227,11 @@ def swipe_next():
     base = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified",
                                      ~Job.url.ilike("%linkedin.com%"),
                                      Job.url.ilike("http%"))   # hides legacy rows with a bad URL
-    jobs = base.order_by(Job.match_score.desc(), Job.date_found.desc()).limit(10).all()
+    # Auto-apply jobs first (Greenhouse/Lever), then by score.
+    auto_first = case((or_(Job.url.ilike("%greenhouse.io%"), Job.url.ilike("%lever.co%")), 0), else_=1)
+    jobs = base.order_by(auto_first, Job.match_score.desc(), Job.date_found.desc()).limit(10).all()
     remaining = base.count()
+    auto_count = base.filter(or_(Job.url.ilike("%greenhouse.io%"), Job.url.ilike("%lever.co%"))).count()
     queued = session.query(Job).filter(
         Job.user_id == uid, Job.status.in_(["approved", "applying"])).count()
     cards = []
@@ -236,7 +239,7 @@ def swipe_next():
         d = _job_to_dict(j)
         d["auto_apply"] = _can_auto_apply(j.url)
         cards.append(d)
-    result = {"jobs": cards, "remaining": remaining, "queued": queued}
+    result = {"jobs": cards, "auto_count": auto_count, "remaining": remaining, "queued": queued}
     session.close()
     return jsonify(result)
 
