@@ -494,12 +494,14 @@ def _fetch_simplify_internships() -> list[dict]:
                     continue
                 title = item.get("title", "")
                 company = item.get("company_name", "")
-                apply_url = ""
-                for link in item.get("url", []):
-                    if link:
-                        apply_url = link
-                        break
-                if not apply_url:
+                # listings.json gives "url" as a string; tolerate a list too.
+                raw_url = item.get("url") or ""
+                if isinstance(raw_url, (list, tuple)):
+                    raw_url = next((u for u in raw_url if u), "")
+                apply_url = raw_url.strip() if isinstance(raw_url, str) else ""
+                if not apply_url.startswith(("http://", "https://")):
+                    continue
+                if item.get("active") is False:
                     continue
                 location = ", ".join(locations[:2]) if locations else "United States"
                 # Don't set date_posted for Simplify — is_visible=True is the freshness gate.
