@@ -270,9 +270,27 @@ def _answer_for(label: str, profile: dict) -> str | None:
     return None
 
 
+_PLAIN_DEGREE = {"master", "bachelor", "doctor", "associate"}
+
+
+def _plain_degree_index(texts: list[str], wanted: str) -> int | None:
+    """For 'Master' prefer the plain "Master's Degree" over e.g. 'Master of Business Administration'."""
+    w = wanted.strip().lower()
+    if w not in _PLAIN_DEGREE:
+        return None
+    for i, t in enumerate(texts):
+        if re.fullmatch(rf"{w}(?:'|\u2019)?s?(?: degree)?", t.strip().lower()):
+            return i
+    return None
+
+
 def _select_option(select_el, wanted: str) -> bool:
     options = select_el.evaluate("el => Array.from(el.options).map(o => o.text.trim())")
     w = wanted.lower()
+    di = _plain_degree_index(options, wanted)
+    if di is not None:
+        select_el.select_option(label=options[di])
+        return True
     for text in options:
         if text and (w in text.lower() or text.lower() in w):
             select_el.select_option(label=text)
@@ -299,8 +317,8 @@ def _fill_combobox(page, el, wanted: str) -> bool:
         options.first.wait_for(state="visible", timeout=5000)
         page.wait_for_timeout(300)
         texts = [t.strip() for t in options.all_inner_texts()]
-        pick = None
-        for i, t in enumerate(texts):
+        pick = _plain_degree_index(texts, wanted)
+        for i, t in enumerate(texts if pick is None else []):
             tl, wl = t.lower(), wanted.lower()
             if (is_decline and _DECLINE_RE.search(t)) or tl == wl or tl.startswith(typed.lower()):
                 pick = i
@@ -341,6 +359,10 @@ def _fill_form(page, profile: dict) -> list[str]:
             answer = _answer_for(label, profile) if label else None
             if answer and _fill_combobox(page, el, answer):
                 continue
+            # "Select 'Other' if your institution is not listed" style questions.
+            if answer and re.search(r"\bother\b.*(not listed|isn.t listed)|not listed", label, re.I):
+                if _fill_combobox(page, el, "Other"):
+                    continue
             if required:
                 unresolved.append(label or "(unlabeled required dropdown)")
         except Exception as exc:
