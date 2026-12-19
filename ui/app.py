@@ -760,6 +760,51 @@ def upload_resume():
     })
 
 
+_PROFILE_FIELDS = (
+    "full_name", "phone", "city", "state", "country", "linkedin", "github", "website",
+    "work_authorization", "require_sponsorship", "willing_to_relocate", "is_student",
+    "school", "degree", "discipline", "edu_start", "edu_end",
+    "expected_salary", "start_availability", "gender", "veteran_status", "disability_status",
+)
+
+
+@app.route("/api/profile-answers", methods=["GET"])
+@require_auth
+def get_profile_answers():
+    session = get_session()
+    row = session.get(UserSettings, current_user_id())
+    session.close()
+    data = {}
+    if row and row.profile_answers:
+        try:
+            data = json.loads(row.profile_answers)
+        except Exception:
+            data = {}
+    return jsonify({k: str(data.get(k, "")) for k in _PROFILE_FIELDS})
+
+
+@app.route("/api/profile-answers", methods=["POST"])
+@require_auth
+def save_profile_answers():
+    body = request.get_json(silent=True) or {}
+    clean = {k: str(body.get(k, "")).strip()[:200] for k in _PROFILE_FIELDS if k in body}
+    session = get_session()
+    uid = current_user_id()
+    row = session.get(UserSettings, uid)
+    if not row:
+        row = UserSettings(user_id=uid)
+        session.add(row)
+    try:
+        existing = json.loads(row.profile_answers) if row.profile_answers else {}
+    except Exception:
+        existing = {}
+    existing.update(clean)
+    row.profile_answers = json.dumps(existing)
+    session.commit()
+    session.close()
+    return jsonify({"ok": True})
+
+
 @app.route("/api/resume/status", methods=["GET"])
 @require_auth
 def resume_status():

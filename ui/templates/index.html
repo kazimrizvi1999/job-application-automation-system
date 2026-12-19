@@ -647,6 +647,43 @@
   <!-- ══════════════════ SECTION 3: SETTINGS ══════════════════ -->
   <section id="sec-settings">
 
+    <!-- Application profile (used by auto-apply) -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="section-title">Application profile</div>
+      <p style="font-size:0.82rem;color:var(--muted);margin-bottom:14px">
+        The auto-apply bot types these into employers' forms. Anything left blank makes the bot stop and ask you instead of guessing.
+      </p>
+      <div id="pa-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div><label class="keys-label">Full name</label><input id="pa-full_name" class="keys-input"/></div>
+        <div><label class="keys-label">Phone</label><input id="pa-phone" class="keys-input"/></div>
+        <div><label class="keys-label">City</label><input id="pa-city" class="keys-input" placeholder="Cleveland"/></div>
+        <div><label class="keys-label">State</label><input id="pa-state" class="keys-input" placeholder="OH"/></div>
+        <div><label class="keys-label">LinkedIn URL</label><input id="pa-linkedin" class="keys-input"/></div>
+        <div><label class="keys-label">GitHub / portfolio URL</label><input id="pa-github" class="keys-input"/></div>
+        <div><label class="keys-label">Legally authorized to work in the US?</label>
+          <select id="pa-work_authorization" class="keys-input"><option value="">— ask me —</option><option>Yes</option><option>No</option></select></div>
+        <div><label class="keys-label">Need visa sponsorship now or in future?</label>
+          <select id="pa-require_sponsorship" class="keys-input"><option value="">— ask me —</option><option>Yes</option><option>No</option></select></div>
+        <div><label class="keys-label">Currently a student / graduated within 12 months?</label>
+          <select id="pa-is_student" class="keys-input"><option value="">— ask me —</option><option>Yes</option><option>No</option></select></div>
+        <div><label class="keys-label">Willing to relocate?</label>
+          <select id="pa-willing_to_relocate" class="keys-input"><option value="">— ask me —</option><option>Yes</option><option>No</option></select></div>
+        <div><label class="keys-label">School</label><input id="pa-school" class="keys-input" placeholder="Cleveland State University"/></div>
+        <div><label class="keys-label">Degree</label><input id="pa-degree" class="keys-input" placeholder="Master of Science"/></div>
+        <div><label class="keys-label">Discipline / major</label><input id="pa-discipline" class="keys-input" placeholder="Computer Science"/></div>
+        <div></div>
+        <div><label class="keys-label">Education start (e.g. Aug 2023)</label><input id="pa-edu_start" class="keys-input"/></div>
+        <div><label class="keys-label">Education end (e.g. May 2025)</label><input id="pa-edu_end" class="keys-input"/></div>
+        <div><label class="keys-label">Expected salary (optional)</label><input id="pa-expected_salary" class="keys-input"/></div>
+        <div><label class="keys-label">Available to start (optional)</label><input id="pa-start_availability" class="keys-input" placeholder="Immediately"/></div>
+      </div>
+      <p style="font-size:0.78rem;color:var(--muted);margin:12px 0 0">
+        Optional demographic questions (gender, veteran, disability) are answered "Decline to self-identify" unless a form requires otherwise.
+      </p>
+      <button class="btn btn-primary" style="margin-top:12px" onclick="saveProfileAnswers()">Save application profile</button>
+      <span id="pa-msg" style="margin-left:10px;font-size:0.85rem;color:var(--muted)"></span>
+    </div>
+
     <!-- AI Provider -->
     <div class="card" style="margin-bottom:14px">
       <div class="section-title">AI Provider</div>
@@ -1111,7 +1148,7 @@ function switchTab(id, btn) {
   btn.classList.add('active');
   if (id === 'jobs')      loadJobs();
   if (id === 'pipeline')  { loadPipelineStats(); checkScheduler(); }
-  if (id === 'settings')  loadApiKeys();
+  if (id === 'settings')  { loadApiKeys(); loadProfileAnswers(); }
   if (id === 'swipe')     loadSwipe();
 }
 
@@ -2006,6 +2043,22 @@ async function loadPipelineStats() {
 }
 
 // ── Settings — API keys ───────────────────────────────────────────────────────
+const _PA_FIELDS = ['full_name','phone','city','state','linkedin','github','work_authorization','require_sponsorship','is_student','willing_to_relocate','school','degree','discipline','edu_start','edu_end','expected_salary','start_availability'];
+async function loadProfileAnswers() {
+  try {
+    const d = await (await authFetch('/api/profile-answers')).json();
+    _PA_FIELDS.forEach(k => { const el = document.getElementById('pa-' + k); if (el) el.value = d[k] || ''; });
+  } catch (e) { /* ignore */ }
+}
+async function saveProfileAnswers() {
+  const body = {};
+  _PA_FIELDS.forEach(k => { body[k] = document.getElementById('pa-' + k).value; });
+  const msg = document.getElementById('pa-msg');
+  const r = await authFetch('/api/profile-answers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  msg.style.color = r.ok ? 'var(--muted)' : '#b91c1c';
+  msg.textContent = r.ok ? 'Saved' : 'Could not save';
+}
+
 async function loadApiKeys() {
   const r = await authFetch('/api/settings/keys');
   if (!r.ok) return;

@@ -93,6 +93,17 @@ el => {
 
 # (label regex, profile key) — first match wins
 _RULES = [
+    (r"current student|currently enrolled|enrolled in",               "is_student"),
+    (r"start date.*month|start month",           "start_month"),
+    (r"start date.*year|start year",             "start_year"),
+    (r"end date.*month|end month",               "end_month"),
+    (r"end date.*year|end year",                 "end_year"),
+    (r"^school|university|college|institution",  "school"),
+    (r"^degree",                                 "degree"),
+    (r"discipline|major|field of study",         "discipline"),
+    (r"shareable link|link to your",             "share_link"),
+    (r"currently located|where are you (located|based)", "location"),
+    (r"how did you hear|where did you (hear|find|learn)", "hear_about"),
     (r"first name",                              "first_name"),
     (r"last name|surname|family name",           "last_name"),
     (r"full name|^name\b|your name",             "full_name"),
@@ -131,32 +142,92 @@ def detect_ats(url: str) -> str | None:
     return None
 
 
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+           "August", "September", "October", "November", "December"]
+
+
+def _month_year(text: str) -> tuple[str, str]:
+    """'Aug 2023' / 'August 2023' / '08/2023' -> ('August', '2023'); missing parts -> ''."""
+    t = (text or "").strip()
+    year = (re.search(r"(19|20)\d{2}", t) or [""])[0] if re.search(r"(19|20)\d{2}", t) else ""
+    month = ""
+    m = re.search(r"[A-Za-z]{3,9}", t)
+    if m:
+        for name in _MONTHS:
+            if name.lower().startswith(m.group(0).lower()[:3]):
+                month = name
+                break
+    if not month:
+        n = re.match(r"\s*(\d{1,2})\s*[/-]", t)
+        if n and 1 <= int(n.group(1)) <= 12:
+            month = _MONTHS[int(n.group(1)) - 1]
+    return month, year
+
+
+def _degree_level(text: str) -> str:
+    t = (text or "").lower()
+    if re.search(r"master|\bm\.?s\b|\bm\.?eng|\bmba\b", t):
+        return "Master"
+    if re.search(r"bachelor|\bb\.?s\b|\bb\.?a\b|\bb\.?tech", t):
+        return "Bachelor"
+    if re.search(r"ph\.?d|doctor", t):
+        return "Doctor"
+    if re.search(r"associate", t):
+        return "Associate"
+    return text or ""
+
+
 def build_profile(resume_master: dict, answers: dict) -> dict:
-    contact = (resume_master or {}).get("contact", {})
+    resume_master = resume_master or {}
+    contact = resume_master.get("contact", {}) or {}
     answers = answers or {}
-    full = contact.get("name", "") or ""
+    full = (answers.get("full_name") or contact.get("name", "") or "").strip()
     parts = full.split()
     addr = answers.get("address", {}) or {}
+    city = answers.get("city") or addr.get("city") or ""
+    state = answers.get("state") or addr.get("state") or ""
+    edu = (resume_master.get("education") or [{}])[0] or {}
+    degree_text = answers.get("degree") or edu.get("degree", "") or ""
+    discipline = answers.get("discipline") or ""
+    if not discipline:
+        m = re.search(r"\bin\s+([A-Za-z &/,-]+)$", edu.get("degree", "") or "")
+        discipline = m.group(1).strip() if m else ""
+    dates = re.split(r"\s*[–—-]\s*|\s+to\s+", edu.get("dates", "") or "", maxsplit=1)
+    s_text = answers.get("edu_start") or (dates[0] if dates else "")
+    e_text = answers.get("edu_end") or (dates[1] if len(dates) > 1 else "")
+    s_month, s_year = _month_year(s_text)
+    e_month, e_year = _month_year(e_text)
+    github = answers.get("github") or contact.get("github", "") or ""
+    website = contact.get("website") or contact.get("portfolio", "") or ""
+    linkedin = answers.get("linkedin") or contact.get("linkedin", "") or ""
     return {
+        "school":              answers.get("school") or edu.get("institution", "") or "",
+        "degree":              _degree_level(degree_text),
+        "discipline":          discipline,
+        "start_month": s_month, "start_year": s_year,
+        "end_month":   e_month, "end_year":   e_year,
+        "is_student":          answers.get("is_student", ""),
+        "hear_about":          "Other",
+        "share_link":          github or website or linkedin,
         "first_name":          parts[0] if parts else "",
         "last_name":           " ".join(parts[1:]) if len(parts) > 1 else "",
         "full_name":           full,
         "email":               contact.get("email", ""),
-        "phone":               contact.get("phone") or answers.get("phone", ""),
-        "linkedin":            contact.get("linkedin", ""),
-        "github":              contact.get("github", ""),
-        "website":             contact.get("website") or contact.get("portfolio", ""),
+        "phone":               answers.get("phone") or contact.get("phone", ""),
+        "linkedin":            linkedin,
+        "github":              github,
+        "website":             website,
         "current_company":     "",
-        "location":            ", ".join(x for x in (addr.get("city"), addr.get("state")) if x),
+        "location":            ", ".join(x for x in (city, state) if x),
         "country":             answers.get("country") or "United States",
         "salary":              str(answers.get("expected_salary", "")),
         "start_date":          answers.get("start_availability", ""),
         "require_sponsorship": answers.get("require_sponsorship", ""),
         "work_authorization":  answers.get("work_authorization", ""),
         "relocate":            answers.get("willing_to_relocate", ""),
-        "gender":              answers.get("gender", ""),
-        "veteran":             answers.get("veteran_status", ""),
-        "disability":          answers.get("disability_status", ""),
+        "gender":              answers.get("gender") or "Decline to self-identify",
+        "veteran":             answers.get("veteran_status") or "Decline to self-identify",
+        "disability":          answers.get("disability_status") or "Decline to self-identify",
     }
 
 
