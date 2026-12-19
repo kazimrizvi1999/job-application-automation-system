@@ -485,6 +485,14 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
                 return ApplyResult("applied", "Confirmation page seen.", shot)
             if page.evaluate(_VISIBLE_CAPTCHA_JS):
                 return ApplyResult("needs_attention", "A CAPTCHA challenge appeared on submit — finish it by hand.", shot)
+            try:
+                body = page.inner_text("body").lower()
+            except Exception:
+                body = ""
+            if "security code" in body or "verification code" in body:
+                return ApplyResult("needs_attention",
+                                   "NOT submitted: Greenhouse emailed you a security code and needs it typed into "
+                                   "the form. Apply by hand on the posting (a new code will be emailed).", shot)
             return ApplyResult("needs_attention",
                                "Clicked Submit but no confirmation page appeared within 30s. It may or may not "
                                "have gone through — check your email for a confirmation from the employer "
