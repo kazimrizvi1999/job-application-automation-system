@@ -189,8 +189,10 @@ def apply_job_task(self, job_id: str, user_id: str) -> None:
         answers = json.loads(settings.profile_answers) if settings and settings.profile_answers else {}
 
         status, notes, shot_ref, resume_name = "manual_required", "", "", ""
+        questions: list = []
         try:
             profile = build_profile(resume_master, answers)
+            profile["_bank"] = answers.get("_bank") or {}   # answers the user typed per question
             from modules import mail_codes
             if mail_codes.configured():
                 profile["email"] = mail_codes.application_address()   # codes arrive in the dedicated mailbox
@@ -199,6 +201,7 @@ def apply_job_task(self, job_id: str, user_id: str) -> None:
             _publish(user_id, "log", f"Applying: {job.title} @ {job.company}")
             result = apply_to_job(job.url, profile, resume_path, dry_run=config.APPLY_DRY_RUN)
             notes = result.notes
+            questions = list(getattr(result, "questions", None) or [])
             if result.screenshot:
                 try:
                     from storage.supabase_storage import upload_apply_screenshot
@@ -218,6 +221,9 @@ def apply_job_task(self, job_id: str, user_id: str) -> None:
         job.application_notes = notes
         detail = notes + (f" | Résumé sent: {resume_name}" if resume_name else "")
         session.add(ApplicationLog(job_id=job_id, user_id=user_id, event="apply_attempt", detail=detail))
+        if questions:
+            session.add(ApplicationLog(job_id=job_id, user_id=user_id, event="apply_questions",
+                                       detail=json.dumps(questions)[:30000]))
         if shot_ref:
             session.add(ApplicationLog(job_id=job_id, user_id=user_id,
                                        event="apply_screenshot", detail=shot_ref))

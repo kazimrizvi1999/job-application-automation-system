@@ -10,7 +10,7 @@ Reports "applied" only after a confirmation page is seen.
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 try:
@@ -154,6 +154,9 @@ class ApplyResult:
     status: str            # applied | dry_run | needs_attention
     notes: str = ""
     screenshot: bytes | None = None
+    # Questions the bot could not answer: [{label, kind, options, required}]. The user answers
+    # them in the Applications tab and the job is re-run with those answers.
+    questions: list = field(default_factory=list)
 
 
 def detect_ats(url: str) -> str | None:
@@ -268,12 +271,22 @@ def build_profile(resume_master: dict, answers: dict) -> dict:
     }
 
 
+def _norm_label(label: str) -> str:
+    """Stable key for a question: lowercase, no asterisks/punctuation noise, single spaces."""
+    t = re.sub(r"[\u2731*]", " ", (label or "").lower())
+    t = re.sub(r"[^a-z0-9?' ]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()[:200]
+
+
 def _answer_for(label: str, profile: dict) -> str | None:
+    # An answer the user typed for this exact question wins over the generic rules.
+    saved = (profile.get("_bank") or {}).get(_norm_label(label))
+    if saved:
+        return saved
     low = label.lower()
     for pattern, key in _RULES:
         if re.search(pattern, low):
-            value = profile.get(key, "")
-            return value or None
+            return profile.get(key, "") or None
     return None
 
 
@@ -348,8 +361,23 @@ def _fill_combobox(page, el, wanted: str) -> bool:
         return False
 
 
-def _fill_form(page, profile: dict) -> list[str]:
-    """Fill every visible empty field we can answer. Returns labels of required fields we could not."""
+def _combo_options(page, el) -> list[str]:
+    """Open a React-select style dropdown just long enough to read its options."""
+    try:
+        el.click()
+        page.wait_for_timeout(500)
+        texts = [t.strip() for t in page.locator('[role="option"]:visible:not(.iti__country)').all_inner_texts()]
+        el.press("Escape")
+        return [t for t in texts if t][:60]
+    except Exception:
+        return []
+
+
+def _fill_form(page, profile: dict, collect: list | None = None) -> list[str]:
+    """Fill every visible empty field we can answer. Returns labels of required fields we could not.
+
+    If `collect` is given, a {label, kind, options, required} dict is appended for each one.
+    """
     unresolved: list[str] = []
     controls = page.locator(
         "form input:not([type=hidden]):not([type=file]):not([type=submit])"
@@ -372,6 +400,9 @@ def _fill_form(page, profile: dict) -> list[str]:
                     continue
             if required:
                 unresolved.append(label or "(unlabeled required dropdown)")
+                if collect is not None and label:
+                    collect.append({"label": label, "kind": "select", "required": True,
+                                    "options": _combo_options(page, el)})
         except Exception as exc:
             logger.debug("Combobox skipped: %s", exc)
     for el in controls:
@@ -395,30 +426,86 @@ def _fill_form(page, profile: dict) -> list[str]:
                     continue
             if required:
                 unresolved.append(label or "(unlabeled required field)")
+                if collect is not None and label:
+                    tag = el.evaluate("e => e.tagName")
+                    opts = el.evaluate("e => Array.from(e.options).map(o => o.text.trim()).filter(Boolean)") \
+                        if is_select else []
+                    collect.append({"label": label, "required": True, "options": opts[:60],
+                                    "kind": "select" if is_select else ("textarea" if tag == "TEXTAREA" else "text")})
         except Exception as exc:
             logger.debug("Field skipped: %s", exc)
     return unresolved
 
 
-def _unanswered_radio_groups(page) -> list[str]:
-    groups = page.evaluate("""
-      () => {
-        const out = {};
-        document.querySelectorAll('form input[type=radio]').forEach(r => {
-          const n = r.name; if (!n) return;
-          out[n] = out[n] || { checked: false, required: false, label: '' };
-          if (r.checked) out[n].checked = true;
-          if (r.required) out[n].required = true;
-          if (!out[n].label) {
-            const f = r.closest('fieldset, .field, .application-question');
-            const l = f && f.querySelector('legend, label');
-            out[n].label = l ? l.innerText.trim() : n;
-          }
-        });
-        return Object.values(out).filter(g => g.required && !g.checked).map(g => g.label);
+_CHOICE_GROUPS_JS = """
+() => {
+  const groups = {};
+  const all = Array.from(document.querySelectorAll('form input[type=radio], form input[type=checkbox]'));
+  all.forEach((el, idx) => {
+    const kind = el.type;
+    const key = kind + ':' + (el.name || ('anon-' + idx));
+    const g = groups[key] = groups[key] || { kind, inputs: [], checked: false, required: false, label: '' };
+    g.inputs.push(idx);
+    if (el.checked) g.checked = true;
+    if (el.required || el.getAttribute('aria-required') === 'true') g.required = true;
+    const own = (() => {
+      const l = (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || el.closest('label');
+      return ((l && l.innerText) || el.getAttribute('aria-label') || el.value || '').trim();
+    })();
+    g.options = g.options || [];
+    g.options.push(own);
+    if (!g.label) {
+      const f = el.closest('fieldset, .field, .application-question, [role=group], [role=radiogroup]');
+      if (f) {
+        const cands = Array.from(f.querySelectorAll('legend, .application-label, label'))
+          .filter(c => !c.contains(el) && !(c.htmlFor && f.querySelector('#' + CSS.escape(c.htmlFor)) && c.htmlFor && all.some(a => a.id === c.htmlFor)));
+        const c = cands.find(x => (x.innerText || '').trim());
+        if (c) g.label = c.innerText.trim();
       }
-    """)
-    return groups
+      if (!g.label) g.label = el.name || '';
+    }
+  });
+  return Object.values(groups)
+    .filter(g => g.kind === 'radio' || g.inputs.length >= 2)
+    .map(g => ({ ...g, required: g.required || /\\*|\u2731|required/i.test(g.label) }));
+}
+"""
+
+
+def _fill_choice_groups(page, profile: dict, collect: list | None = None) -> list[str]:
+    """Answer radio and checkbox groups from the profile/answer bank; report required ones left open."""
+    left: list[str] = []
+    try:
+        groups = page.evaluate(_CHOICE_GROUPS_JS)
+    except Exception:
+        return left
+    boxes = page.locator("form input[type=radio], form input[type=checkbox]")
+    for g in groups:
+        if g["checked"] or not g["required"]:
+            continue
+        label, options = g["label"], g["options"]
+        answer = _answer_for(label, profile) if label else None
+        picked = False
+        if answer:
+            wanted = [a.strip().lower() for a in re.split(r"\s*\|\s*", answer) if a.strip()]
+            if g["kind"] == "radio":
+                wanted = wanted[:1]
+            for w in wanted:
+                for pos, text in enumerate(options):
+                    t = text.strip().lower()
+                    if t and (t == w or t.startswith(w) or (len(w) > 3 and w in t)):
+                        try:
+                            boxes.nth(g["inputs"][pos]).check(force=True)
+                            picked = True
+                        except Exception:
+                            pass
+                        break
+        if not picked:
+            left.append(label)
+            if collect is not None and label:
+                collect.append({"label": label, "required": True, "options": [o for o in options if o][:60],
+                                "kind": "radio" if g["kind"] == "radio" else "checkbox"})
+    return left
 
 
 def _confirmed(page, ats: str) -> bool:
@@ -482,7 +569,8 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
                         resume_ok = True
                         break
 
-            unresolved = _fill_form(page, profile) + _unanswered_radio_groups(page)
+            questions: list = []
+            unresolved = _fill_form(page, profile, questions) + _fill_choice_groups(page, profile, questions)
             if not resume_ok:
                 unresolved.insert(0, "Résumé upload did not register")
             shot = page.screenshot(full_page=True)
@@ -490,8 +578,14 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
             if page.evaluate(_VISIBLE_CAPTCHA_JS):
                 return ApplyResult("needs_attention", "A CAPTCHA is on this form — finish it by hand.", shot)
             if unresolved:
+                seen, uniq = set(), []
+                for q in questions:
+                    k = _norm_label(q["label"])
+                    if k and k not in seen:
+                        seen.add(k)
+                        uniq.append(q)
                 return ApplyResult("needs_attention",
-                                   "Needs your answer: " + "; ".join(dict.fromkeys(unresolved))[:500], shot)
+                                   "Needs your answer: " + "; ".join(dict.fromkeys(unresolved))[:500], shot, uniq)
             if dry_run:
                 return ApplyResult("dry_run", "Dry run — form filled, nothing submitted.", shot)
 

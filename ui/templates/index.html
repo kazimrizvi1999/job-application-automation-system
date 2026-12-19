@@ -2090,10 +2090,55 @@ async function loadApplications() {
     <td><b>${esc(a.company)}</b></td>
     <td>${/^https?:\/\//i.test(a.url) ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a>` : esc(a.title)}</td>
     <td>${esc((a.when || '').replace('T', ' ').slice(0, 16))}</td>
-    <td><span class="badge badge-${esc(a.status)}">${esc(a.status.replace('_', ' '))}</span><div style="font-size:0.78rem;color:var(--muted);margin-top:4px">${esc(a.notes)}</div></td>
+    <td><span class="badge badge-${esc(a.status)}">${esc(a.status.replace('_', ' '))}</span><div style="font-size:0.78rem;color:var(--muted);margin-top:4px">${esc((a.notes || '').slice(0, 300))}</div>${(a.questions && a.questions.length) ? `<button class="btn btn-primary btn-sm" style="margin-top:6px" onclick="toggleAnswerForm('${esc(a.job_id)}')">Answer ${a.questions.length} question${a.questions.length > 1 ? 's' : ''} &amp; resume</button>` : ''}</td>
     <td style="font-size:0.8rem">${esc(a.resume || '—')}</td>
     <td>${a.has_screenshot ? `<button class="btn btn-ghost btn-sm" onclick="viewApplyShot('${esc(a.job_id)}')">View filled form</button>` : '—'}</td>
-  </tr>`).join('');
+  </tr>${(a.questions && a.questions.length) ? answerFormRow(a) : ''}`).join('');
+}
+function answerFormRow(a) {
+  const fields = a.questions.map(q => {
+    const lab = `<label style="display:block;font-weight:600;font-size:0.85rem;margin:10px 0 4px">${esc(q.label)}</label>`;
+    const data = `data-label="${encodeURIComponent(q.label)}"`;
+    const opts = q.options || [];
+    if (q.kind === 'checkbox') {
+      return lab + opts.map(o => `<label style="display:block;font-size:0.85rem"><input type="checkbox" ${data} value="${esc(o)}"> ${esc(o)}</label>`).join('');
+    }
+    if (opts.length) {
+      return lab + `<select class="keys-input" ${data}><option value="">— choose —</option>` +
+        opts.map(o => `<option>${esc(o)}</option>`).join('') + `</select>`;
+    }
+    if (q.kind === 'textarea' || q.label.length > 90) {
+      return lab + `<textarea class="keys-input" rows="4" maxlength="2000" ${data}></textarea>`;
+    }
+    return lab + `<input class="keys-input" maxlength="2000" ${data}/>`;
+  }).join('');
+  return `<tr id="aq-${esc(a.job_id)}" style="display:none"><td colspan="6" style="background:var(--surface2,#f6f6f6)">
+    <div style="max-width:720px">
+      <div style="font-size:0.82rem;color:var(--muted)">Your answers are saved and reused when the same question appears again. The bot then re-runs this application.</div>
+      ${fields}
+      <div style="margin-top:12px"><button class="btn btn-primary btn-sm" onclick="submitAnswers('${esc(a.job_id)}', this)">Save answers &amp; resume application</button>
+      <span id="aq-msg-${esc(a.job_id)}" style="font-size:0.82rem;margin-left:8px"></span></div>
+    </div></td></tr>`;
+}
+function toggleAnswerForm(jobId) {
+  const r = document.getElementById('aq-' + jobId);
+  if (r) r.style.display = r.style.display === 'none' ? '' : 'none';
+}
+async function submitAnswers(jobId, btn) {
+  const row = document.getElementById('aq-' + jobId);
+  const answers = {};
+  row.querySelectorAll('[data-label]').forEach(el => {
+    const label = decodeURIComponent(el.dataset.label);
+    if (el.type === 'checkbox') { if (el.checked) answers[label] = (answers[label] ? answers[label] + ' | ' : '') + el.value; }
+    else if (el.value.trim()) answers[label] = el.value.trim();
+  });
+  const msg = document.getElementById('aq-msg-' + jobId);
+  if (!Object.keys(answers).length) { msg.textContent = 'Answer at least one question.'; return; }
+  btn.disabled = true; msg.textContent = 'Saving…';
+  const r = await authFetch(`/api/job/${jobId}/answers`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({answers})});
+  const d = await r.json().catch(() => ({}));
+  if (r.ok) { msg.textContent = d.queued ? 'Saved — the bot is re-running this application.' : 'Saved.'; setTimeout(loadApplications, 2500); }
+  else { msg.textContent = d.error || 'Could not save.'; btn.disabled = false; }
 }
 async function viewApplyShot(jobId) {
   const r = await authFetch(`/api/job/${jobId}/apply-screenshot`);

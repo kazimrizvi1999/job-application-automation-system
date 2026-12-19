@@ -307,13 +307,16 @@ def list_applications():
     uid = current_user_id()
     logs = session.query(ApplicationLog).filter(
         ApplicationLog.user_id == uid,
-        ApplicationLog.event.in_(["apply_attempt", "apply_screenshot"]),
+        ApplicationLog.event.in_(["apply_attempt", "apply_screenshot", "apply_questions"]),
     ).order_by(ApplicationLog.timestamp.desc(), ApplicationLog.id.desc()).limit(500).all()
     latest = {}
     for lg in logs:                       # newest first
-        rec = latest.setdefault(lg.job_id, {"when": lg.timestamp, "detail": "", "shot": False})
+        rec = latest.setdefault(lg.job_id, {"when": lg.timestamp, "detail": "", "shot": False,
+                                            "qs": None, "attempt_id": 0})
+        if lg.event == "apply_questions" and rec["qs"] is None:
+            rec["qs"] = (lg.id, lg.detail)
         if lg.event == "apply_attempt" and not rec["detail"]:
-            rec["detail"], rec["when"] = lg.detail or "", lg.timestamp
+            rec["detail"], rec["when"], rec["attempt_id"] = lg.detail or "", lg.timestamp, lg.id
         if lg.event == "apply_screenshot":
             rec["shot"] = True
     jobs = {j.job_id: j for j in session.query(Job).filter(
@@ -324,15 +327,85 @@ def list_applications():
         if not j or not rec["detail"]:
             continue
         notes, _, resume = rec["detail"].partition(" | Résumé sent: ")
+        questions = []
+        if rec["qs"] and rec["qs"][0] > rec["attempt_id"] and j.status == "manual_required":
+            try:
+                questions = json.loads(rec["qs"][1])
+            except Exception:
+                questions = []
         out.append({
             "job_id": jid, "company": j.company, "title": j.title, "url": j.url,
             "status": j.status, "when": rec["when"].isoformat() if rec["when"] else "",
             "notes": notes, "resume": resume, "has_screenshot": rec["shot"],
             "dry_run": "Dry run" in notes,
+            "questions": questions,
         })
     out.sort(key=lambda r: r["when"], reverse=True)
     session.close()
     return jsonify({"applications": out, "dry_run_mode": bool(config.APPLY_DRY_RUN)})
+
+
+@app.route("/api/job/<job_id>/answers", methods=["POST"])
+@require_auth
+def submit_apply_answers(job_id):
+    """Save the user's answers to the questions the bot stopped on, then re-run the application."""
+    from modules.ats_apply import _norm_label
+    body = request.get_json(silent=True) or {}
+    given = body.get("answers") if isinstance(body.get("answers"), dict) else {}
+    session = get_session()
+    uid = current_user_id()
+    job = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
+    if not job:
+        session.close()
+        return jsonify({"error": "Not found"}), 404
+    if job.status != "manual_required":
+        session.close()
+        return jsonify({"error": f"Job is '{job.status}', not waiting for answers"}), 409
+    if not job.tailored_resume_pdf:
+        session.close()
+        return jsonify({"error": "Tailor a résumé for this job first."}), 409
+    row = session.query(ApplicationLog).filter_by(
+        job_id=job_id, user_id=uid, event="apply_questions").order_by(ApplicationLog.id.desc()).first()
+    try:
+        pending = {_norm_label(q["label"]) for q in json.loads(row.detail)} if row else set()
+    except Exception:
+        pending = set()
+    clean = {}
+    for label, value in given.items():
+        key = _norm_label(str(label))
+        text = str(value).strip()[:2000]
+        if key in pending and text:      # only questions the bot actually asked
+            clean[key] = text
+    if not clean:
+        session.close()
+        return jsonify({"error": "No answers matched the pending questions."}), 400
+
+    settings = session.get(UserSettings, uid)
+    if not settings:
+        settings = UserSettings(user_id=uid)
+        session.add(settings)
+    try:
+        data = json.loads(settings.profile_answers) if settings.profile_answers else {}
+    except Exception:
+        data = {}
+    bank = data.get("_bank") if isinstance(data.get("_bank"), dict) else {}
+    bank.update(clean)
+    if len(bank) > 500:
+        bank = dict(list(bank.items())[-500:])
+    data["_bank"] = bank
+    settings.profile_answers = json.dumps(data)
+    job.status = "approved"
+    session.add(ApplicationLog(job_id=job_id, user_id=uid, event="approved",
+                               detail=f"Answered {len(clean)} question(s) — resumed"))
+    session.commit()
+    session.close()
+
+    queued = False
+    if config.APPLY_WORKER_ENABLED:
+        from tasks.pipeline_tasks import apply_job_task
+        apply_job_task.apply_async(kwargs={"job_id": job_id, "user_id": uid}, queue="apply")
+        queued = True
+    return jsonify({"ok": True, "saved": len(clean), "queued": queued})
 
 
 @app.route("/api/job/<job_id>/apply-screenshot")
