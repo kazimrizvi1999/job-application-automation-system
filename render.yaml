@@ -39,7 +39,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: celery -A tasks.celery_app worker --loglevel=info --concurrency=2
+    startCommand: celery -A tasks.celery_app worker --loglevel=info --concurrency=2 --without-gossip --without-mingle --without-heartbeat
     envVars:
       - key: DATABASE_URL
         sync: false

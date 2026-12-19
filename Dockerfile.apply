@@ -6,4 +6,4 @@ RUN pip install --no-cache-dir -r requirements.txt tzdata playwright==1.49.0
 
 COPY . .
 
-CMD ["celery", "-A", "tasks.celery_app", "worker", "-Q", "apply", "--loglevel=info", "--concurrency=1"]
+CMD ["celery", "-A", "tasks.celery_app", "worker", "-Q", "apply", "--loglevel=info", "--concurrency=1", "--without-gossip", "--without-mingle", "--without-heartbeat"]

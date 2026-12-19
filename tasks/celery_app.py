@@ -44,4 +44,9 @@ celery_app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     task_routes={"tasks.apply_job": {"queue": "apply"}},
+    # Managed Redis allows only a few dozen clients. Keep each process's pools small so
+    # web + workers (and overlapping instances during a deploy) stay under the limit.
+    broker_pool_limit=2,
+    redis_max_connections=10,
+    worker_enable_remote_control=False,
 )
