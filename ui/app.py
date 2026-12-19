@@ -8,6 +8,7 @@ Background work is dispatched to Celery workers via Redis.
 SSE log streaming reads from Redis pub/sub channel "logs:{user_id}".
 """
 
+from sqlalchemy import or_
 import json
 import os
 import subprocess
@@ -216,9 +217,12 @@ def api_update_status(job_id):
 def swipe_next():
     session = get_session()
     uid     = current_user_id()
-    jobs = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified")\
-        .order_by(Job.match_score.desc(), Job.date_found.desc()).limit(10).all()
-    remaining = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified").count()
+    # Only jobs the apply worker can actually fill (direct Greenhouse/Lever links),
+    # so every right-swipe leads to a real application rather than a manual to-do.
+    fillable = or_(Job.url.ilike("%greenhouse.io%"), Job.url.ilike("%lever.co%"))
+    base = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified", fillable)
+    jobs = base.order_by(Job.match_score.desc(), Job.date_found.desc()).limit(10).all()
+    remaining = base.count()
     queued = session.query(Job).filter(
         Job.user_id == uid, Job.status.in_(["approved", "applying"])).count()
     result = {"jobs": [_job_to_dict(j) for j in jobs], "remaining": remaining, "queued": queued}
