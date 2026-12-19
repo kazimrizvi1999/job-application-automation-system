@@ -26,6 +26,8 @@ services:
           property: connectionString
       - key: ENCRYPTION_KEY
         sync: false
+      - key: APPLY_WORKER_ENABLED
+        value: "true"
       - key: GROQ_API_KEY
         sync: false   # global fallback — users bring their own
       - key: GEMINI_API_KEY
@@ -60,6 +62,31 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+
+  # Browser worker for swipe-approved applications (Playwright + Chromium)
+  - type: worker
+    name: ezapply-apply-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile.apply
+    plan: starter
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: ezapply-redis
+          property: connectionString
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: APPLY_DRY_RUN
+        value: "true"    # flip to "false" only after dry runs look right
+      - key: APPLY_DAILY_CAP
+        value: "25"
 
   # Redis (Celery broker + SSE pub/sub)
   - type: redis

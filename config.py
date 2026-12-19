@@ -92,6 +92,12 @@ DAILY_RUN_HOUR     = int(os.getenv("DAILY_RUN_HOUR", 8))
 DAILY_RUN_MINUTE   = int(os.getenv("DAILY_RUN_MINUTE", 0))
 DISABLE_PLAYWRIGHT = os.getenv("DISABLE_PLAYWRIGHT", "").lower() in ("1", "true", "yes")
 
+# Swipe-to-apply: only true on deployments that run the browser worker (queue "apply").
+APPLY_WORKER_ENABLED = os.getenv("APPLY_WORKER_ENABLED", "").lower() in ("1", "true", "yes")
+# When true the apply worker fills forms and screenshots them but never clicks Submit.
+APPLY_DRY_RUN        = os.getenv("APPLY_DRY_RUN", "true").lower() in ("1", "true", "yes")
+APPLY_DAILY_CAP      = int(os.getenv("APPLY_DAILY_CAP", 25))
+
 SEARCH_KEYWORDS = [k.strip() for k in os.getenv(
     "SEARCH_KEYWORDS",
     "Software Engineer,Software Engineer Intern,Full Stack Developer,Backend Developer,"

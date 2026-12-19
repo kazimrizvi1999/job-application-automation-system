@@ -124,6 +124,88 @@ def tailor_job_task(self, job_id: str, user_id: str) -> None:
         raise
 
 
+# ── Apply task (swipe-approved jobs only) ──────────────────────────────────────
+
+def _resume_file(job) -> str:
+    """Return a local path to the job's tailored résumé PDF, downloading from Storage if needed."""
+    import tempfile
+    import requests
+    ref = job.tailored_resume_pdf
+    if not ref:
+        raise ValueError("No tailored résumé yet — tailor this job first.")
+    if os.path.exists(ref):
+        return ref
+    from storage.supabase_storage import resume_signed_url
+    resp = requests.get(resume_signed_url(ref), timeout=30)
+    resp.raise_for_status()
+    fd, path = tempfile.mkstemp(suffix=".pdf")
+    with os.fdopen(fd, "wb") as f:
+        f.write(resp.content)
+    return path
+
+
+@celery_app.task(name="tasks.apply_job", bind=True, max_retries=24)
+def apply_job_task(self, job_id: str, user_id: str) -> None:
+    """Fill and (unless dry-run) submit the application for a job the user swiped right on."""
+    import time
+    from datetime import datetime, timedelta, timezone
+    from database.db import get_session
+    from database.models import Job, ApplicationLog, UserSettings
+    from modules.ats_apply import apply_to_job, build_profile
+
+    session = get_session()
+    try:
+        since = datetime.now(timezone.utc) - timedelta(days=1)
+        done_today = session.query(ApplicationLog).filter(
+            ApplicationLog.user_id == user_id,
+            ApplicationLog.event == "apply_attempt",
+            ApplicationLog.timestamp >= since,
+        ).count()
+        if done_today >= config.APPLY_DAILY_CAP:
+            _publish(user_id, "log", f"Daily apply cap ({config.APPLY_DAILY_CAP}) reached — will retry in 1h")
+            raise self.retry(countdown=3600)
+
+        # Atomic claim: only a job still in "approved" may proceed.
+        claimed = session.query(Job).filter(
+            Job.job_id == job_id, Job.user_id == user_id, Job.status == "approved"
+        ).update({"status": "applying"})
+        session.commit()
+        if not claimed:
+            return
+
+        job = session.query(Job).filter_by(job_id=job_id, user_id=user_id).first()
+        settings = session.get(UserSettings, user_id)
+        resume_master = json.loads(settings.resume_master) if settings and settings.resume_master else {}
+        answers = json.loads(settings.profile_answers) if settings and settings.profile_answers else {}
+
+        status, notes = "manual_required", ""
+        try:
+            profile = build_profile(resume_master, answers)
+            resume_path = _resume_file(job)
+            _publish(user_id, "log", f"Applying: {job.title} @ {job.company}")
+            result = apply_to_job(job.url, profile, resume_path, dry_run=config.APPLY_DRY_RUN)
+            notes = result.notes
+            if result.status == "applied":
+                status = "applied"
+                job.applied_at = datetime.now(timezone.utc)
+            elif result.status == "dry_run":
+                notes = "Dry run — form filled but NOT submitted. Apply manually."
+        except Exception as exc:
+            notes = f"Apply failed: {exc}"
+            logger.exception("apply_job_task failed for %s", job_id)
+
+        job.status = status
+        job.application_notes = notes
+        session.add(ApplicationLog(job_id=job_id, user_id=user_id, event="apply_attempt", detail=notes))
+        session.commit()
+        _publish(user_id, "done" if status == "applied" else "log", f"{job.company}: {status} — {notes}")
+
+        if status == "applied":
+            time.sleep(30)   # spacing between real submissions
+    finally:
+        session.close()
+
+
 # ── Send email task ────────────────────────────────────────────────────────────
 
 @celery_app.task(name="tasks.send_email", bind=True)

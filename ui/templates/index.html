@@ -472,6 +472,7 @@
   <button class="tab active" onclick="switchTab('jobs', this)">Jobs</button>
   <button class="tab" onclick="switchTab('pipeline', this)">Pipeline Controls</button>
   <button class="tab" onclick="switchTab('settings', this)">Settings</button>
+  <button class="tab" onclick="switchTab('swipe', this)">Swipe</button>
 </nav>
 
 <main>
@@ -798,6 +799,22 @@
     </div>
   </section>
 
+  <!-- ── Swipe to apply ─────────────────────────────────────────────────── -->
+  <section id="sec-swipe">
+    <div style="max-width:460px;margin:0 auto">
+      <div id="swipe-counts" style="text-align:center;color:var(--muted);font-size:0.85rem;margin-bottom:12px"></div>
+      <div id="swipe-stage" style="position:relative;min-height:300px"></div>
+      <div id="swipe-msg" style="text-align:center;font-size:0.85rem;min-height:20px;margin-top:10px"></div>
+      <div style="display:flex;gap:16px;justify-content:center;margin-top:12px">
+        <button class="btn btn-ghost" id="swipe-skip" onclick="swipeDecide('left')">✕ Skip</button>
+        <button class="btn btn-primary" id="swipe-approve" onclick="swipeDecide('right')">✓ Apply</button>
+      </div>
+      <p style="text-align:center;color:var(--muted);font-size:0.78rem;margin-top:14px">
+        Swipe right or press → to approve. Swipe left or press ← to skip.
+        Nothing is applied until you approve it.
+      </p>
+    </div>
+  </section>
 
 </main>
 
@@ -1094,7 +1111,105 @@ function switchTab(id, btn) {
   if (id === 'jobs')      loadJobs();
   if (id === 'pipeline')  { loadPipelineStats(); checkScheduler(); }
   if (id === 'settings')  loadApiKeys();
+  if (id === 'swipe')     loadSwipe();
 }
+
+// ── Swipe to apply ────────────────────────────────────────────────────────────
+let _swipeQueue = [];
+let _swipeBusy  = false;
+
+async function loadSwipe() {
+  const res = await authFetch('/api/swipe/next');
+  const data = await res.json();
+  _swipeQueue = data.jobs || [];
+  document.getElementById('swipe-counts').textContent =
+    `${data.remaining} waiting · ${data.queued} approved and queued`;
+  document.getElementById('swipe-msg').textContent = '';
+  renderSwipeCard();
+}
+
+function renderSwipeCard() {
+  const stage = document.getElementById('swipe-stage');
+  const j = _swipeQueue[0];
+  const approve = document.getElementById('swipe-approve');
+  const skip = document.getElementById('swipe-skip');
+  if (!j) {
+    stage.innerHTML = '<div class="card" style="text-align:center;color:var(--muted);padding:40px 20px">No jobs waiting. Run the pipeline to find more.</div>';
+    approve.disabled = skip.disabled = true;
+    return;
+  }
+  skip.disabled = false;
+  const noResume = !j.has_resume_pdf;
+  approve.disabled = noResume;
+  stage.innerHTML = `
+    <div class="card" id="swipe-card" style="padding:24px;touch-action:pan-y;user-select:none;cursor:grab">
+      <div style="font-size:1.15rem;font-weight:700;margin-bottom:4px">${esc(j.title)}</div>
+      <div style="color:var(--muted);margin-bottom:12px">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:0.85rem;margin-bottom:14px">
+        <span>Match <b>${j.match_score}</b>/100</span>
+        ${j.date_posted ? `<span>Posted ${esc(j.date_posted)}</span>` : ''}
+        ${j.source ? `<span>${esc(j.source)}</span>` : ''}
+      </div>
+      ${/^https?:\/\//i.test(j.url) ? `<a href="${esc(j.url)}" target="_blank" rel="noopener" style="font-size:0.85rem;color:var(--accent)">View posting ↗</a>` : ''}
+      ${noResume ? `<div style="margin-top:14px;font-size:0.85rem;color:#b45309">No tailored résumé yet.
+        <button class="btn btn-ghost btn-sm" onclick="swipeTailor('${esc(j.job_id)}')">Tailor now</button></div>` : ''}
+    </div>`;
+  attachSwipeDrag(document.getElementById('swipe-card'));
+}
+
+function attachSwipeDrag(card) {
+  let startX = null;
+  card.addEventListener('pointerdown', e => { startX = e.clientX; card.setPointerCapture(e.pointerId); });
+  card.addEventListener('pointermove', e => {
+    if (startX === null) return;
+    const dx = e.clientX - startX;
+    card.style.transform = `translateX(${dx}px) rotate(${dx / 25}deg)`;
+  });
+  card.addEventListener('pointerup', e => {
+    if (startX === null) return;
+    const dx = e.clientX - startX;
+    startX = null;
+    card.style.transform = '';
+    if (dx > 110) swipeDecide('right');
+    else if (dx < -110) swipeDecide('left');
+  });
+}
+
+async function swipeTailor(jobId) {
+  const msg = document.getElementById('swipe-msg');
+  const res = await authFetch(`/api/job/${jobId}/tailor`, { method: 'POST' });
+  msg.textContent = res.ok ? 'Tailoring started — reload this tab in a minute.' : 'Could not start tailoring.';
+}
+
+async function swipeDecide(direction) {
+  const j = _swipeQueue[0];
+  if (!j || _swipeBusy) return;
+  const msg = document.getElementById('swipe-msg');
+  _swipeBusy = true;
+  try {
+    const res = await authFetch(`/api/swipe/${j.job_id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ direction }),
+    });
+    const data = await res.json();
+    if (!res.ok) { msg.style.color = '#b91c1c'; msg.textContent = data.error || 'Failed'; return; }
+    msg.style.color = 'var(--muted)';
+    msg.textContent = direction === 'left' ? 'Skipped' :
+      (data.queued ? 'Approved — applying in the background' : 'Approved — waiting for the apply worker');
+    _swipeQueue.shift();
+    if (_swipeQueue.length === 0) { await loadSwipe(); } else { renderSwipeCard(); }
+  } finally {
+    _swipeBusy = false;
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('sec-swipe').classList.contains('active')) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.key === 'ArrowRight') swipeDecide('right');
+  if (e.key === 'ArrowLeft')  swipeDecide('left');
+});
 
 // ── Scrape Keywords ───────────────────────────────────────────────────────────
 let _keywords = [];

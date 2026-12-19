@@ -43,4 +43,5 @@ celery_app.conf.update(
     enable_utc=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    task_routes={"tasks.apply_job": {"queue": "apply"}},
 )

@@ -1,0 +1,14 @@
+.env
+.git
+.claude
+.linkedin_session
+__pycache__
+*.pyc
+*.log
+jobs.db
+logs
+output
+reports
+profile_answers.json
+resume_master.json
+*.pdf

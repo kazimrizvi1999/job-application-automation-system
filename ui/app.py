@@ -207,6 +207,69 @@ def api_update_status(job_id):
     return jsonify({"ok": True})
 
 
+# ── Swipe to apply ────────────────────────────────────────────────────────────
+# A job only becomes "approved" through an explicit swipe-right by its owner.
+# The apply worker refuses to touch any job that is not "approved".
+
+@app.route("/api/swipe/next")
+@require_auth
+def swipe_next():
+    session = get_session()
+    uid     = current_user_id()
+    jobs = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified")\
+        .order_by(Job.match_score.desc(), Job.date_found.desc()).limit(10).all()
+    remaining = session.query(Job).filter(Job.user_id == uid, Job.status == "qualified").count()
+    queued = session.query(Job).filter(
+        Job.user_id == uid, Job.status.in_(["approved", "applying"])).count()
+    result = {"jobs": [_job_to_dict(j) for j in jobs], "remaining": remaining, "queued": queued}
+    session.close()
+    return jsonify(result)
+
+
+@app.route("/api/swipe/<job_id>", methods=["POST"])
+@require_auth
+def swipe_job(job_id):
+    direction = (request.get_json(silent=True) or {}).get("direction")
+    if direction not in ("left", "right"):
+        return jsonify({"error": "direction must be 'left' or 'right'"}), 400
+
+    session = get_session()
+    uid     = current_user_id()
+    job     = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
+    if not job:
+        session.close()
+        return jsonify({"error": "Not found"}), 404
+    if job.status != "qualified":
+        session.close()
+        return jsonify({"error": f"Job is '{job.status}', not awaiting a decision"}), 409
+
+    if direction == "left":
+        job.status = "skipped"
+        job.skip_reason = "Skipped by user swipe"
+        session.add(ApplicationLog(job_id=job_id, user_id=uid, event="skipped",
+                                   detail="Swiped left"))
+        session.commit()
+        session.close()
+        return jsonify({"ok": True, "queued": False})
+
+    if not job.tailored_resume_pdf:
+        session.close()
+        return jsonify({"error": "Tailor a résumé for this job before approving it."}), 409
+
+    job.status = "approved"
+    session.add(ApplicationLog(job_id=job_id, user_id=uid, event="approved",
+                               detail="Swiped right — approved for automatic apply"))
+    session.commit()
+    session.close()
+
+    queued = False
+    if config.APPLY_WORKER_ENABLED:
+        from tasks.pipeline_tasks import apply_job_task
+        apply_job_task.apply_async(kwargs={"job_id": job_id, "user_id": uid}, queue="apply")
+        queued = True
+    return jsonify({"ok": True, "queued": queued})
+
+
 # ── Tailoring ─────────────────────────────────────────────────────────────────
 
 @app.route("/api/job/<job_id>/tailor", methods=["POST"])
