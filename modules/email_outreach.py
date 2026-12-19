@@ -651,7 +651,7 @@ def _write_cold_email(job: Job, contact_name: str, user_keys: dict | None = None
     if linkedin:   signoff_parts.append(linkedin)
     signoff = "Best,\n\n" + signoff_parts[0] + "\n" + " | ".join(signoff_parts[1:])
 
-    prompt = f"""Write a cold outreach email from {name} for the role below. It must sound like a real person wrote it — not AI.
+    prompt = f"""Write a cold outreach email from {name} to a recruiter at {job.company}. It must read like a real person wrote it — direct, confident, zero corporate filler.
 
 ROLE: {job.title} at {job.company}
 
@@ -664,23 +664,24 @@ CANDIDATE PROFILE:
 MOST RELEVANT ACHIEVEMENT (use the single best one):
 {achievements}
 
-RULES:
+STRUCTURE — follow this exactly:
 1. First line is exactly: "{greeting}"
-2. Para 1 (2 sentences): Specific hook — one concrete thing from the JOB DESCRIPTION above that caught your attention. Not generic praise. Think what a real engineer would notice. Only use facts stated in the job description — never mention blog posts, news, products, funding or anything else not in it.
-3. Para 2 (2-3 sentences): The achievement above. Use real numbers. Show how it's relevant without copying JD phrases word-for-word.
-4. Para 3 (2 sentences): "I'm on F-1 OPT — available immediately, no sponsorship cost." Direct ask for a 15-min call.
+2. Para 1 (1-2 sentences): One specific thing from the job description that genuinely caught your attention — a technical problem, a stack choice, a scale challenge. NOT generic praise. NOT "I came across your posting." Something a real engineer would notice.
+3. Para 2 (2-3 sentences): Lead with the achievement above using real numbers. Connect it to what the role needs — but do NOT copy JD phrases word-for-word.
+4. Para 3 (1-2 sentences): Confident, direct ask for a short call. Something like "Would you be open to a quick 15-minute call this week?" No hedging, no "I hope to hear from you."
 5. Close with exactly:
 {signoff}
-6. 130-170 words total. One blank line between paragraphs.
-7. Never fabricate facts. Every number, metric, tool or result about the candidate must appear word-for-word in CANDIDATE PROFILE or MOST RELEVANT ACHIEVEMENT above — do not add latencies, percentages, or claims that are not there.
 
-BANNED (automatic fail if used):
-"excited/thrilled/drawn to" · "pioneering/innovative" · "aligns with my passion" · "I believe I can contribute" · "unique opportunity/understanding" · "look forward to hearing" · copying JD sentences verbatim · any opener that sounds like a cover letter
+HARD RULES:
+- 120-160 words total. One blank line between paragraphs.
+- Never fabricate facts. Every number, metric or tool must appear in CANDIDATE PROFILE or MOST RELEVANT ACHIEVEMENT above — nothing invented.
+- Do NOT mention visa status, work authorization, OPT, CPT, F-1, sponsorship, or immigration in any form.
+- Plain text only — no markdown, no asterisks, no hashtags.
 
-Write like a confident person sending a direct message — short sentences, no corporate filler.
-Plain text only — no markdown, no ** or #.
+BANNED PHRASES (automatic fail):
+"excited/thrilled/passionate" · "innovative/pioneering" · "aligns with my goals" · "I believe I would be a great fit" · "unique opportunity" · "look forward to hearing from you" · any sentence that sounds like a cover letter opener.
 
-SUBJECT: <8-10 words, specific to this role>
+SUBJECT: <6-9 words, specific to this role and company>
 BODY:
 <email body starting with "{greeting}">"""
 
