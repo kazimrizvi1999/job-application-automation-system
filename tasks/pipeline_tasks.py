@@ -126,22 +126,32 @@ def tailor_job_task(self, job_id: str, user_id: str) -> None:
 
 # ── Apply task (swipe-approved jobs only) ──────────────────────────────────────
 
-def _resume_file(job) -> str:
-    """Return a local path to the job's tailored résumé PDF, downloading from Storage if needed."""
+def _resume_file(job, display_name: str = "") -> str:
+    """Return a local path to the job's tailored résumé PDF, downloading from Storage if needed.
+
+    The employer sees this file's name, so use a clean one ("Resume_Ada_Lovelace.pdf")
+    rather than a temp name or the internal storage name.
+    """
+    import re
     import tempfile
     import requests
     ref = job.tailored_resume_pdf
     if not ref:
         raise ValueError("No tailored résumé yet — tailor this job first.")
+    base = re.sub(r"[^A-Za-z0-9]+", "_", display_name).strip("_")
+    fname = f"Resume_{base}.pdf" if base else "Resume.pdf"
     if os.path.exists(ref):
-        return ref
+        dest = os.path.join(tempfile.mkdtemp(prefix="apply_"), fname)
+        import shutil
+        shutil.copyfile(ref, dest)
+        return dest
     from storage.supabase_storage import resume_signed_url
     resp = requests.get(resume_signed_url(ref), timeout=30)
     resp.raise_for_status()
-    fd, path = tempfile.mkstemp(suffix=".pdf")
-    with os.fdopen(fd, "wb") as f:
+    dest = os.path.join(tempfile.mkdtemp(prefix="apply_"), fname)
+    with open(dest, "wb") as f:
         f.write(resp.content)
-    return path
+    return dest
 
 
 @celery_app.task(name="tasks.apply_job", bind=True, max_retries=24)
@@ -178,13 +188,20 @@ def apply_job_task(self, job_id: str, user_id: str) -> None:
         resume_master = json.loads(settings.resume_master) if settings and settings.resume_master else {}
         answers = json.loads(settings.profile_answers) if settings and settings.profile_answers else {}
 
-        status, notes = "manual_required", ""
+        status, notes, shot_ref, resume_name = "manual_required", "", "", ""
         try:
             profile = build_profile(resume_master, answers)
-            resume_path = _resume_file(job)
+            resume_path = _resume_file(job, profile.get("full_name", ""))
+            resume_name = os.path.basename(resume_path)
             _publish(user_id, "log", f"Applying: {job.title} @ {job.company}")
             result = apply_to_job(job.url, profile, resume_path, dry_run=config.APPLY_DRY_RUN)
             notes = result.notes
+            if result.screenshot:
+                try:
+                    from storage.supabase_storage import upload_apply_screenshot
+                    shot_ref = upload_apply_screenshot(user_id, job_id, result.screenshot)
+                except Exception as shot_err:
+                    logger.warning("Could not store apply screenshot: %s", shot_err)
             if result.status == "applied":
                 status = "applied"
                 job.applied_at = datetime.now(timezone.utc)
@@ -196,7 +213,11 @@ def apply_job_task(self, job_id: str, user_id: str) -> None:
 
         job.status = status
         job.application_notes = notes
-        session.add(ApplicationLog(job_id=job_id, user_id=user_id, event="apply_attempt", detail=notes))
+        detail = notes + (f" | Résumé sent: {resume_name}" if resume_name else "")
+        session.add(ApplicationLog(job_id=job_id, user_id=user_id, event="apply_attempt", detail=detail))
+        if shot_ref:
+            session.add(ApplicationLog(job_id=job_id, user_id=user_id,
+                                       event="apply_screenshot", detail=shot_ref))
         session.commit()
         _publish(user_id, "done" if status == "applied" else "log", f"{job.company}: {status} — {notes}")
 

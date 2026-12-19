@@ -298,6 +298,59 @@ def swipe_job(job_id):
     return jsonify({"ok": True, "queued": queued})
 
 
+# ── Application history (what the bot did, and the proof) ─────────────────────
+
+@app.route("/api/applications")
+@require_auth
+def list_applications():
+    session = get_session()
+    uid = current_user_id()
+    logs = session.query(ApplicationLog).filter(
+        ApplicationLog.user_id == uid,
+        ApplicationLog.event.in_(["apply_attempt", "apply_screenshot"]),
+    ).order_by(ApplicationLog.timestamp.desc(), ApplicationLog.id.desc()).limit(500).all()
+    latest = {}
+    for lg in logs:                       # newest first
+        rec = latest.setdefault(lg.job_id, {"when": lg.timestamp, "detail": "", "shot": False})
+        if lg.event == "apply_attempt" and not rec["detail"]:
+            rec["detail"], rec["when"] = lg.detail or "", lg.timestamp
+        if lg.event == "apply_screenshot":
+            rec["shot"] = True
+    jobs = {j.job_id: j for j in session.query(Job).filter(
+        Job.user_id == uid, Job.job_id.in_(list(latest))).all()} if latest else {}
+    out = []
+    for jid, rec in latest.items():
+        j = jobs.get(jid)
+        if not j or not rec["detail"]:
+            continue
+        notes, _, resume = rec["detail"].partition(" | Résumé sent: ")
+        out.append({
+            "job_id": jid, "company": j.company, "title": j.title, "url": j.url,
+            "status": j.status, "when": rec["when"].isoformat() if rec["when"] else "",
+            "notes": notes, "resume": resume, "has_screenshot": rec["shot"],
+            "dry_run": "Dry run" in notes,
+        })
+    out.sort(key=lambda r: r["when"], reverse=True)
+    session.close()
+    return jsonify({"applications": out, "dry_run_mode": bool(config.APPLY_DRY_RUN)})
+
+
+@app.route("/api/job/<job_id>/apply-screenshot")
+@require_auth
+def apply_screenshot(job_id):
+    session = get_session()
+    uid = current_user_id()
+    job = session.query(Job).filter_by(job_id=job_id, user_id=uid).first()
+    row = session.query(ApplicationLog).filter_by(
+        job_id=job_id, user_id=uid, event="apply_screenshot"
+    ).order_by(ApplicationLog.id.desc()).first() if job else None
+    session.close()
+    if not row:
+        return jsonify({"error": "No screenshot for this job"}), 404
+    from storage.supabase_storage import resume_signed_url
+    return jsonify({"url": resume_signed_url(row.detail, 600)})
+
+
 # ── Tailoring ─────────────────────────────────────────────────────────────────
 
 @app.route("/api/job/<job_id>/tailor", methods=["POST"])

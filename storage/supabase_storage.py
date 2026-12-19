@@ -102,6 +102,16 @@ def upload_cover_letter(user_id: str, local_path: str | Path) -> str:
     return upload_file(p, BUCKET_COVER_LETTERS, storage_path)
 
 
+def upload_apply_screenshot(user_id: str, job_id: str, png: bytes) -> str:
+    """Store the filled-form screenshot of an apply attempt (private bucket)."""
+    import time
+    path = f"{user_id}/apply-screenshots/{job_id}-{int(time.time())}.png"
+    client = _get_client()
+    client.storage.from_(BUCKET_RESUMES).upload(
+        path=path, file=png, file_options={"content-type": "image/png", "upsert": "true"})
+    return path
+
+
 def resume_signed_url(storage_path: str, expires_in: int = 3600) -> str:
     return get_signed_url(BUCKET_RESUMES, storage_path, expires_in)
 

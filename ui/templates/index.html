@@ -473,6 +473,7 @@
   <button class="tab" onclick="switchTab('pipeline', this)">Pipeline Controls</button>
   <button class="tab" onclick="switchTab('settings', this)">Settings</button>
   <button class="tab" onclick="switchTab('swipe', this)">Swipe</button>
+  <button class="tab" onclick="switchTab('applications', this)">Applications</button>
 </nav>
 
 <main>
@@ -854,6 +855,17 @@
     </div>
   </section>
 
+  <section id="sec-applications">
+    <div class="card">
+      <div class="section-title">Applications the bot handled</div>
+      <p id="apps-mode" style="font-size:0.82rem;color:var(--muted);margin-bottom:12px"></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Company</th><th>Role</th><th>When</th><th>Result</th><th>Résumé sent</th><th>Proof</th></tr></thead>
+        <tbody id="apps-body"><tr><td colspan="6" style="color:var(--muted)">Loading…</td></tr></tbody>
+      </table></div>
+    </div>
+  </section>
+
 </main>
 
 <!-- ══════════════════ JOB DETAIL MODAL ══════════════════ -->
@@ -1150,6 +1162,7 @@ function switchTab(id, btn) {
   if (id === 'pipeline')  { loadPipelineStats(); checkScheduler(); }
   if (id === 'settings')  { loadApiKeys(); loadProfileAnswers(); }
   if (id === 'swipe')     loadSwipe();
+  if (id === 'applications') loadApplications();
 }
 
 // ── Swipe to apply ────────────────────────────────────────────────────────────
@@ -2043,6 +2056,30 @@ async function loadPipelineStats() {
 }
 
 // ── Settings — API keys ───────────────────────────────────────────────────────
+async function loadApplications() {
+  const body = document.getElementById('apps-body');
+  const res = await authFetch('/api/applications');
+  const data = await res.json();
+  document.getElementById('apps-mode').textContent =
+    'A result that starts with "Dry run" means the form was filled but nothing was sent to the employer. "applied" means a confirmation page was seen.';
+  const rows = data.applications || [];
+  if (!rows.length) { body.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">Nothing yet. Swipe right on an Auto-apply job.</td></tr>'; return; }
+  body.innerHTML = rows.map(a => `<tr>
+    <td><b>${esc(a.company)}</b></td>
+    <td>${/^https?:\/\//i.test(a.url) ? `<a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a>` : esc(a.title)}</td>
+    <td>${esc((a.when || '').replace('T', ' ').slice(0, 16))}</td>
+    <td><span class="badge badge-${esc(a.status)}">${esc(a.status.replace('_', ' '))}</span><div style="font-size:0.78rem;color:var(--muted);margin-top:4px">${esc(a.notes)}</div></td>
+    <td style="font-size:0.8rem">${esc(a.resume || '—')}</td>
+    <td>${a.has_screenshot ? `<button class="btn btn-ghost btn-sm" onclick="viewApplyShot('${esc(a.job_id)}')">View filled form</button>` : '—'}</td>
+  </tr>`).join('');
+}
+async function viewApplyShot(jobId) {
+  const r = await authFetch(`/api/job/${jobId}/apply-screenshot`);
+  const d = await r.json();
+  if (r.ok && /^https:\/\//.test(d.url)) window.open(d.url, '_blank', 'noopener');
+  else alert(d.error || 'Screenshot not available');
+}
+
 const _PA_FIELDS = ['full_name','phone','city','state','linkedin','github','work_authorization','require_sponsorship','is_student','willing_to_relocate','school','degree','discipline','edu_start','edu_end','expected_salary','start_availability'];
 async function loadProfileAnswers() {
   try {
