@@ -165,6 +165,21 @@ def apply_job_task(self, job_id: str, user_id: str) -> None:
 
     session = get_session()
     try:
+        # Recover jobs stranded in "applying" (worker killed mid-run, e.g. out of memory).
+        stale = datetime.now(timezone.utc) - timedelta(minutes=15)
+        for sj in session.query(Job).filter(Job.user_id == user_id, Job.status == "applying").all():
+            last = session.query(ApplicationLog).filter_by(job_id=sj.job_id, user_id=user_id) \
+                .order_by(ApplicationLog.id.desc()).first()
+            ts = last.timestamp if last and last.timestamp else None
+            if ts is not None and ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            if ts is None or ts < stale:
+                sj.status = "manual_required"
+                sj.application_notes = ("The apply worker stopped before finishing this one (it ran out of "
+                                        "memory). Nothing was submitted. Apply by hand or swipe again.")
+                session.add(ApplicationLog(job_id=sj.job_id, user_id=user_id, event="apply_attempt",
+                                           detail=sj.application_notes))
+        session.commit()
         since = datetime.now(timezone.utc) - timedelta(days=1)
         done_today = session.query(ApplicationLog).filter(
             ApplicationLog.user_id == user_id,

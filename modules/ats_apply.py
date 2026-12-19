@@ -551,8 +551,20 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
         url = url.rstrip("/") + "/apply"
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        page = browser.new_context(viewport={"width": 1280, "height": 1600}).new_page()
+        # Low-memory launch: the apply worker has only 512MB and a heavy page used to get it OOM-killed.
+        browser = pw.chromium.launch(headless=True, args=[
+            "--disable-dev-shm-usage", "--disable-gpu", "--disable-extensions",
+            "--disable-background-networking", "--disable-sync", "--mute-audio",
+            "--no-zygote", "--renderer-process-limit=1",
+            "--js-flags=--max-old-space-size=256",
+        ])
+        ctx = browser.new_context(viewport={"width": 1280, "height": 1200})
+        # Skip video/audio/fonts and analytics: not needed to fill a form, and they cost memory.
+        ctx.route("**/*", lambda r: r.abort() if (
+            r.request.resource_type in ("media", "font")
+            or re.search(r"(googletagmanager|google-analytics|doubleclick|hotjar|segment\.io|fullstory|intercom|facebook\.net|linkedin\.com/px)",
+                         r.request.url)) else r.continue_())
+        page = ctx.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             page.wait_for_selector("form", timeout=20000)
