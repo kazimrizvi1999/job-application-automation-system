@@ -467,14 +467,28 @@ def apply_to_job(url: str, profile: dict, resume_path: str, dry_run: bool = True
                 return ApplyResult("dry_run", "Dry run — form filled, nothing submitted.", shot)
 
             page.locator('button[type=submit], input[type=submit], #btn-submit').first.click()
-            page.wait_for_load_state("networkidle", timeout=30000)
+            # The click only starts the submission: wait for the confirmation page (it can
+            # take several seconds) rather than screenshotting the still-disabled form.
+            confirmed = False
+            for _ in range(30):
+                page.wait_for_timeout(1000)
+                try:
+                    if _confirmed(page, ats):
+                        confirmed = True
+                        break
+                    if page.evaluate(_VISIBLE_CAPTCHA_JS):
+                        break
+                except Exception:
+                    continue   # page is navigating; look again
             shot = page.screenshot(full_page=True)
-            if _confirmed(page, ats):
+            if confirmed:
                 return ApplyResult("applied", "Confirmation page seen.", shot)
             if page.evaluate(_VISIBLE_CAPTCHA_JS):
                 return ApplyResult("needs_attention", "A CAPTCHA challenge appeared on submit — finish it by hand.", shot)
             return ApplyResult("needs_attention",
-                               "Submitted but no confirmation page detected — check the screenshot.", shot)
+                               "Clicked Submit but no confirmation page appeared within 30s. It may or may not "
+                               "have gone through — check your email for a confirmation from the employer "
+                               "before applying again.", shot)
         except PWTimeout:
             return ApplyResult("needs_attention", "The application page timed out or changed layout.")
         except Exception as exc:
