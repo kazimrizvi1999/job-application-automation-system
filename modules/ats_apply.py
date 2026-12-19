@@ -96,6 +96,7 @@ _RULES = [
     (r"current student|currently enrolled|enrolled in",               "is_student"),
     # "authorized to work ... WITHOUT sponsorship" is the inverse of "I need sponsorship".
     (r"without (the )?(need for )?(visa |employer )?sponsorship|not require (visa )?sponsorship|no sponsorship", "authorized_no_sponsorship"),
+    (r"on-?site|in[- ]office|office location|days (per|a|each) week|work from (the )?office|hybrid", "onsite"),
     (r"start date.*month|start month",           "start_month"),
     (r"start date.*year|start year",             "start_year"),
     (r"end date.*month|end month",               "end_month"),
@@ -229,6 +230,7 @@ def build_profile(resume_master: dict, answers: dict) -> dict:
         "require_sponsorship": answers.get("require_sponsorship", ""),
         "work_authorization":  answers.get("work_authorization", ""),
         "relocate":            answers.get("willing_to_relocate", ""),
+        "onsite":              answers.get("willing_onsite", ""),
         "gender":              answers.get("gender") or "Decline to self-identify",
         "veteran":             answers.get("veteran_status") or "Decline to self-identify",
         "disability":          answers.get("disability_status") or "Decline to self-identify",
